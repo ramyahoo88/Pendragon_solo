@@ -192,12 +192,6 @@ export function humanSaxonResponse(state,roll,fight,reply) {
         options:[{value:'yes',label:'Yes'},{value:'no',label:'No'}]})
     }
     surpriseUsed ||= feat === 'Surprise' && Boolean(via || row.tactic === 'yes')
-    const enemies = battleEnemies(state,name,'x','Raid')
-    if (enemies.length) {
-      const attack = reply({stage:'Saxon free Raid',title:'Battle if Raiders land in '+name+'?',defaultValue:'',progress:[],
-        options:[{value:'',label:'Skip Battle'},...enemies.map(value => ({value,label:'Battle '+NAMES[value]}))]})
-      if (attack) Object.assign(row,{battle:'yes',enemy:attack})
-    }
     base.rows.push(row)
   }
   return {accepted:Boolean(base.rows.length),note:runMilitary(state,{...base,feat},roll,fight,reply)}

@@ -188,7 +188,7 @@ legend{padding:0 5px;color:var(--muted);font-size:12px;font-weight:650}
 const modules = {"data":{},"cards":{},"scenarios":{},"position":{},"sequence":{},"battle":{},"commands":{},"operations":{},"grants":{},"epoch-economy":{},"events":{},"event-policy":{},"bots":{},"action-resolution":{},"session":{},"ui":{}}
 ;
 (() => {
-const VERSION = '0.3.11'
+const VERSION = '1.0.1'
 const SCHEMA = 1
 const EDITION = 'GMT Living Rules · November 2023'
 const SCENARIO = 'Barbarian Conspiracy'
@@ -3548,13 +3548,11 @@ function militaryFields(state,faction,command,feat,options,input = {}) {
       ...(feat === 'Ravage' || feat === 'Ransom' ? [check('tactic','Use '+feat+' here')] : []),
       ...(options.free ? [] : [{key:'dice',label:'Raid dice',type:'select',options:[['full',faction === 'x' ? '3D4 · 2 Renown' : `2D4 · ${1+fee} Renown`],['one',faction === 'x' ? '1D4 · 1 Renown' : `1D4 · ${fee ? '1 Renown' : 'free'}`]],default:'full'}]),
       ...(useNiall ? [countField('niall','Raiders from Niall’s box')] : []),
-      check('battle','Attempt Battle if Raiders land'),
-      pick('enemy','Battle target (if more than one)',Object.entries(NAMES).filter(([key]) => ['d','c','x','s'].includes(key) && key !== faction),false),
     ]
     const supply = humanHas(state,faction) ?
       ` ${availability(state)[faction+'r']} Raiders Available. If a roll exceeds supply, you can reuse your own Raiders after the roll.` : ''
     return {minRows:1,maxRows:options.limited ? 1 : options.spaceLimit ?? (faction === 'x' ? 3 : 4),rows,controls:[],
-      help:`Choose the targets in resolution order. ${options.diceOverride ? `Each target rolls ${options.diceOverride}D4. ` : ''}The app rolls landings and applies all Raid modifiers.${supply}`}
+      help:`Choose the targets in resolution order. ${options.diceOverride ? `Each target rolls ${options.diceOverride}D4. ` : ''}The app rolls landings and applies all Raid modifiers. After each landing and Plunder, choose whether to Battle and whom to fight.${supply}`}
   }
   return null
 }
@@ -3726,8 +3724,20 @@ function runMilitary(state,spec,roll,fight,reply) {
     const ransom = feat === 'Ransom' && selected(row.tactic) ? applyRansom(state,name,roll,reply) : ''
     notes.push(`${name}: ${arrive} land via ${row.route.label}; ${taken+bonus} Plunder.${ransom}`)
     const enemies = raidTroopSides(state,name,faction)
-    if (!forced && selected(row.battle) && enemies.length) {
-      const defender = correctEnemy(row.enemy,enemies)
+    let defender = null
+    if (!forced && enemies.length) {
+      if (humanHas(state,faction) && reply) {
+        const choice = reply({
+          stage:'Raid Battle',name,title:'Will '+NAMES[faction]+' Battle in '+name+'?',
+          raid:{landed:arrive,plunder:taken+bonus},progress:[...notes],defaultValue:'skip',
+          options:[{value:'skip',label:'Skip Battle'},...enemies.map(value => ({value,
+            label:'Battle '+(value === 'd' && !isFragmentation(state) ? 'Dux and Civitates' : NAMES[value]),
+          }))],
+        })
+        if (choice !== 'skip') defender = correctEnemy(choice,enemies)
+      } else if (selected(row.battle)) defender = correctEnemy(row.enemy,enemies)
+    }
+    if (defender) {
       const outcome = fight({name,attacker:faction,defender,source:'Raid',attackers:{[kind]:[arrive,taken+bonus]},surprise,ravage,
         ...(options.raidTrap ? {trap:[kind],trapSide:'attacker'} : {})})
       changeTrack(state,enemy,-levyForSettlements(outcome))
@@ -3956,12 +3966,6 @@ function humanSaxonResponse(state,roll,fight,reply) {
         options:[{value:'yes',label:'Yes'},{value:'no',label:'No'}]})
     }
     surpriseUsed ||= feat === 'Surprise' && Boolean(via || row.tactic === 'yes')
-    const enemies = battleEnemies(state,name,'x','Raid')
-    if (enemies.length) {
-      const attack = reply({stage:'Saxon free Raid',title:'Battle if Raiders land in '+name+'?',defaultValue:'',progress:[],
-        options:[{value:'',label:'Skip Battle'},...enemies.map(value => ({value,label:'Battle '+NAMES[value]}))]})
-      if (attack) Object.assign(row,{battle:'yes',enemy:attack})
-    }
     base.rows.push(row)
   }
   return {accepted:Boolean(base.rows.length),note:runMilitary(state,{...base,feat},roll,fight,reply)}
@@ -10100,7 +10104,7 @@ const commandNotes = {
   Muster:'§3.3.1. Use Control at the start of the Command to determine recruitment. Count Raiders when checking whether you outnumber enemies for a Stronghold.',
   Trade:'§3.3.3. Count a Briton Resource per Town in the selected spaces. Restoration has a separate cost and requires Briton Control.',
   Battle:'§3.6. A Battle Command needs a Troop of the acting faction. Strikes in the same step are simultaneous. Units lost in an earlier step cannot Strike later.',
-  Raid:'§§3.4.1 and 3.5.1. Only newly landed Raiders participate in the Raid Battle. A coastal crossing based on a Settlement needs its matching Warband.',
+  Raid:'§§3.4.1 and 3.5.1. After Raiders land and take Plunder in each space, choose whether to Battle and whom to fight. Only newly landed Raiders participate. A coastal crossing based on a Settlement needs its matching Warband.',
   Return:'§§3.4.2 and 3.5.2. Convert the selected faction’s carried Plunder to Renown, then return its Raiders to Available.',
 }
 const epochNotes = {
@@ -10741,6 +10745,8 @@ function resumeBattle() {
   }).join('')}</div>` : field('Tactical choice',`<select name="answer">${selectOptions(prompt.options.map(option => [option.value,option.label]),prompt.defaultValue)}</select>`)
   const continueLabel = supply ? 'Confirm Raider placement' : counts ? 'Confirm Omens selection' : raidChoice ? 'Continue action' : 'Continue Battle'
   modal(clean(prompt.stage),`<p class="muted">${clean(prompt.name)}</p><h3>${clean(prompt.title)}</h3>
+    ${prompt.raid ? `<div class="callout small"><p>${prompt.raid.landed} Raiders landed · ${prompt.raid.plunder} Plunder collected.</p>
+      <p class="muted">Only these newly landed Raiders take part in this Battle.</p></div>` : ''}
     ${battlePosition(prompt.context)}
     <form id="battle-form" class="stack">
       ${supply ? `<div class="callout small" data-raid-supply aria-live="polite">${raidSupplySummary(supply,values)}</div>

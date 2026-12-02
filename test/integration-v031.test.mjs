@@ -400,7 +400,8 @@ test('shaded Cross on his Shoulders blocks Battle Commands and permits Scotti Ra
   setImperium(game,'f')
   game.land[name].units.cav = [0,0]
   assert.deepEqual(battleEnemies(game,name,'s','Deep Raid'),['c'])
-  const requests = resolveMilitary(game,{faction:'s',command:'Raid',rows:[{space:name,route:'hib',battle:true}]})
+  const requests = resolveMilitary(game,{faction:'s',command:'Raid',rows:[{space:name,route:'hib'}]},one,one,
+    choice => choice.stage === 'Raid Battle' ? 'c' : choice.defaultValue)
   assert.deepEqual(requests.map(request => request.defender),['c'])
 })
 

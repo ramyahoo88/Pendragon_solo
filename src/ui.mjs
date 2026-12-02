@@ -416,7 +416,7 @@ const commandNotes = {
   Muster:'§3.3.1. Use Control at the start of the Command to determine recruitment. Count Raiders when checking whether you outnumber enemies for a Stronghold.',
   Trade:'§3.3.3. Count a Briton Resource per Town in the selected spaces. Restoration has a separate cost and requires Briton Control.',
   Battle:'§3.6. A Battle Command needs a Troop of the acting faction. Strikes in the same step are simultaneous. Units lost in an earlier step cannot Strike later.',
-  Raid:'§§3.4.1 and 3.5.1. Only newly landed Raiders participate in the Raid Battle. A coastal crossing based on a Settlement needs its matching Warband.',
+  Raid:'§§3.4.1 and 3.5.1. After Raiders land and take Plunder in each space, choose whether to Battle and whom to fight. Only newly landed Raiders participate. A coastal crossing based on a Settlement needs its matching Warband.',
   Return:'§§3.4.2 and 3.5.2. Convert the selected faction’s carried Plunder to Renown, then return its Raiders to Available.',
 }
 const epochNotes = {
@@ -1057,6 +1057,8 @@ function resumeBattle() {
   }).join('')}</div>` : field('Tactical choice',`<select name="answer">${selectOptions(prompt.options.map(option => [option.value,option.label]),prompt.defaultValue)}</select>`)
   const continueLabel = supply ? 'Confirm Raider placement' : counts ? 'Confirm Omens selection' : raidChoice ? 'Continue action' : 'Continue Battle'
   modal(clean(prompt.stage),`<p class="muted">${clean(prompt.name)}</p><h3>${clean(prompt.title)}</h3>
+    ${prompt.raid ? `<div class="callout small"><p>${prompt.raid.landed} Raiders landed · ${prompt.raid.plunder} Plunder collected.</p>
+      <p class="muted">Only these newly landed Raiders take part in this Battle.</p></div>` : ''}
     ${battlePosition(prompt.context)}
     <form id="battle-form" class="stack">
       ${supply ? `<div class="callout small" data-raid-supply aria-live="polite">${raidSupplySummary(supply,values)}</div>
