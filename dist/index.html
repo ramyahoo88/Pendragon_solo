@@ -32,6 +32,7 @@ small,.small{font-size:12px}
 .brand strong{font-family:Cinzel,Georgia,serif;display:block;font-size:14px;font-weight:700;letter-spacing:.05em;line-height:1.2}
 .brand small{color:var(--muted);font-size:10px;letter-spacing:.02em}
 .toolbar,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.toolbar{flex-wrap:nowrap}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:8px 13px;border-radius:7px;border:1px solid var(--line);background:#1c2530;color:var(--ink);font-weight:600;text-decoration:none}
 .btn:hover:not(:disabled){background:#273444;border-color:#49596c}
 .btn.primary{background:var(--gold);color:#1c1915;border-color:var(--gold);font-weight:750}
@@ -147,6 +148,10 @@ dialog::backdrop{background:#060a10bc;backdrop-filter:blur(3px)}
 .dialog-head h2{font-size:21px}
 .dialog-content{padding:17px 19px;display:grid;gap:14px}
 .dialog-foot{display:flex;gap:8px;justify-content:flex-end;border-top:1px solid var(--line);padding:12px 19px;background:var(--surface);position:sticky;bottom:0;flex-wrap:wrap}
+.campaign-review{display:grid;gap:8px;min-width:0}
+.setup-summary{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;margin:0;font-size:13px}
+.setup-summary dt{color:var(--muted)}
+.setup-summary dd{margin:0;overflow-wrap:anywhere}
 fieldset{min-width:0;margin:0;border:1px solid var(--line);border-radius:7px;padding:10px 12px 12px}
 legend{padding:0 5px;color:var(--muted);font-size:12px;font-weight:650}
 .UnitRow{display:grid;grid-template-columns:1fr minmax(56px,78px) minmax(56px,78px);align-items:center;gap:8px;margin-bottom:6px}
@@ -173,8 +178,10 @@ legend{padding:0 5px;color:var(--muted);font-size:12px;font-weight:650}
 #notice:empty{display:none}
 #storage-banner{margin-top:12px}
 @media(max-width:1040px){.shell{padding-left:26px;padding-right:26px}.hero-content{padding:25px 30px}.work-grid{grid-template-columns:minmax(305px,.84fr) minmax(0,1.2fr)}}
-@media(max-width:760px){main.shell{padding-top:17px}.top .shell{min-height:57px}.shell{padding-left:15px;padding-right:15px}.hero{min-height:184px}.hero-content{padding:20px;align-items:flex-start;flex-direction:column;gap:13px}.hero-context{padding:5px 9px;background:#131922e6;flex-direction:row;gap:7px;align-items:center;min-width:0;white-space:normal}.hero h1{font-size:clamp(34px,10vw,62px)}.subtitle{font-size:13px}.work-grid{grid-template-columns:1fr}.tracks{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0}.track{min-height:83px;padding:9px 11px}.nav{gap:18px;min-height:49px}.nav button{font-size:13px;gap:5px}.panel-head,.panel-body{padding:13px 14px}.map svg{max-height:520px}input:not([type=checkbox]),textarea,select{font-size:16px}.dialog-content,.dialog-head,.dialog-foot{padding-left:13px;padding-right:13px}}
-@media(max-width:380px){.shell{padding-inline:11px}.brand small{display:none}.toolbar{gap:5px}.nav{gap:13px}.nav .icon{width:14px}.badge{font-size:10px}.hero-context small{font-size:10px}.track-line{gap:4px}.action-grid .btn{font-size:12px}}
+@media(max-width:760px){main.shell{padding-top:17px}.top .shell{min-height:57px}.shell{padding-left:15px;padding-right:15px}.hero{min-height:184px}.hero-content{padding:20px;align-items:flex-start;flex-direction:column;gap:13px}.hero-context{flex-direction:row;flex-wrap:wrap;gap:3px 7px;padding:7px 10px;min-width:0}.hero h1{font-size:clamp(34px,10vw,62px)}.subtitle{font-size:13px}.work-grid{grid-template-columns:1fr}.tracks{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0}.track{min-height:83px;padding:9px 11px}.nav{gap:18px;min-height:49px}.nav button{font-size:13px;gap:5px}.panel-head,.panel-body{padding:13px 14px}.map svg{max-height:520px}input:not([type=checkbox]),textarea,select{font-size:16px}.dialog-content,.dialog-head,.dialog-foot{padding-left:13px;padding-right:13px}}
+@media(max-width:460px){.top .shell{gap:8px}.brand{gap:6px}.brand strong{font-size:12px}.brand small{display:none}.toolbar{gap:5px}.toolbar .btn.compact{padding-inline:8px}}
+@media(max-width:380px){.shell{padding-inline:11px}.brand-label{display:none}.nav{gap:13px}.nav .icon{width:14px}.badge{font-size:10px}.hero-context small{font-size:10px}.track-line{gap:4px}.action-grid .btn{font-size:12px}}
+@media(max-width:760px),(pointer:coarse){.toolbar .btn.compact{min-height:44px}}
 </style>
 </head>
 <body>
@@ -9708,12 +9715,17 @@ const rulesUrl = 'https://gmtwebsiteassets.s3.us-west-2.amazonaws.com/pendragon/
 const playbookUrl = 'https://s3-us-west-2.amazonaws.com/gmtwebsiteassets/pendragon/PDG_Playbook_FINAL.pdf'
 const aidsUrl = 'https://tesera.ru/images/items/1379121/Searchable_Pendragon_NP_Event_Instructions.pdf'
 const errataUrl = 'https://s3-us-west-2.amazonaws.com/gmtwebsiteassets/pendragon/Pendragon_Errata%26Clarifications_2019-02-03.pdf'
+const autosaveUnavailable = 'Autosave is unavailable. Export a JSON save to keep your progress.'
+const unreadableSave = 'The existing save could not be read. Export a backup from Saves.'
+const saveChanged = 'Another tab changed the browser save. Use Saves to export your progress or the browser save.'
+const seatNames = {...NAMES,britons:'Both Britons',barbarians:'Both Barbarians'}
+const deckNames = {physical:'Physical deck',digital:'Digital deck'}
 const clean = value => String(value ?? '').replace(/[&<>"']/g,m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))
 const pretty = n => n > 0 ? '+'+n : String(n).replace('-','−')
 const state = () => session.game
 
 let session
-let saved
+let saved = null
 let storageProblem = ''
 let storageLocked = false
 let tab = 'play'
@@ -9727,11 +9739,11 @@ let dialogView = null
 let dialogData = null
 try {
   saved = localStorage.getItem(STORAGE_KEY)
-  session = saved ? parseSave(saved) : fresh()
+  session = saved === null ? fresh() : parseSave(saved)
 } catch {
   session = fresh()
-  storageLocked = Boolean(saved)
-  storageProblem = saved ? 'The existing save could not be read. It is still available as a raw backup.' : 'Autosave is unavailable. Export a JSON save to keep your progress.'
+  storageLocked = saved !== null
+  storageProblem = storageLocked ? unreadableSave : autosaveUnavailable
 }
 
 function message(text) {
@@ -9739,23 +9751,50 @@ function message(text) {
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => { notice.textContent = '' }, 4200)
 }
-function save() {
-  if (storageLocked) return
+function lockBrowserSave() {
+  storageLocked = true
+  storageProblem = saveChanged
+  showStorageProblem()
+  if (dialogView === 'reset') {
+    const submit = dialog.querySelector('#new-form button[type="submit"]')
+    if (submit) submit.textContent = 'Review new campaign'
+  }
+}
+function readBrowserSave() {
   try {
-    if (localStorage.getItem(STORAGE_KEY) !== (saved ?? null)) {
-      storageLocked = true
-      storageProblem = 'Another tab changed the save. Export this tab’s progress or reload the newer save.'
-      showStorageProblem()
-      return
-    }
-    const json = serialize(session)
+    return localStorage.getItem(STORAGE_KEY)
+  } catch {
+    storageProblem = autosaveUnavailable
+    showStorageProblem()
+    return undefined
+  }
+}
+function checkBrowserSave() {
+  const stored = readBrowserSave()
+  if (stored !== undefined && stored !== saved) lockBrowserSave()
+  return stored
+}
+function writeBrowserSave(nextSession, expectedSave) {
+  const json = serialize(nextSession)
+  const stored = readBrowserSave()
+  if (stored === undefined) return null
+  if (stored !== expectedSave) {
+    lockBrowserSave()
+    return {stored}
+  }
+  try {
     localStorage.setItem(STORAGE_KEY,json)
     saved = json
+    storageLocked = false
     storageProblem = ''
   } catch {
-    storageProblem = 'Autosave is unavailable. Export a JSON save to keep your progress.'
+    storageProblem = autosaveUnavailable
   }
   showStorageProblem()
+  return null
+}
+function save() {
+  if (!storageLocked) writeBrowserSave(session,saved)
 }
 function showStorageProblem() {
   const node = document.querySelector('#storage-banner')
@@ -9787,11 +9826,12 @@ const numOrNull = value => value === undefined || value === '' ? null : Number(v
 
 function header() {
   return `<header class="top"><div class="shell">
-    <button class="brand" type="button" data-act="tab" data-value="play"><span class="brand-mark">${icon('brand')}</span><span><strong>Pendragon</strong><small>Solo Companion</small></span></button>
+    <button class="brand" type="button" data-act="tab" data-value="play" aria-label="Pendragon Solo Companion"><span class="brand-mark">${icon('brand')}</span><span class="brand-label"><strong>Pendragon</strong><small>Solo Companion</small></span></button>
     <div class="toolbar">
       ${button(icon('undo'),'history','square ghost','undo',`aria-label="Undo${session.undo.length ? ' '+clean(session.undo.at(-1).label) : ''}" title="Undo${session.undo.length ? ' '+clean(session.undo.at(-1).label) : ''}" ${session.undo.length ? '' : 'disabled'}`)}
       ${button(icon('redo'),'history','square ghost','redo',`aria-label="Redo${session.redo.length ? ' '+clean(session.redo.at(-1).label) : ''}" title="Redo${session.redo.length ? ' '+clean(session.redo.at(-1).label) : ''}" ${session.redo.length ? '' : 'disabled'}`)}
-      ${button(icon('save')+' Saves','files','compact')} 
+      ${button('Setup','reset','compact','','aria-haspopup="dialog"')}
+      ${button(icon('save')+' Saves','files','compact')}
     </div>
   </div></header>`
 }
@@ -9897,7 +9937,7 @@ function setup(game) {
       <p class="info">Deal ${scenarioInfo(game).epochs} piles of 12 Events. Insert one permitted Epoch in the final four Events of each pile. Eligible Epoch numbers by pile are ${instructions}.</p>
       ${removed.length ? '<p class="info">Set aside ordinary Events '+removed.map(id => '#'+id).join(', ')+'.</p>' : ''}
       ${pivot.length ? '<p class="info">Give each available Pivotal Event to its faction ('+pivot.join(', ')+').</p>' : ''}
-      </details><div class="row">${button('Choose scenario or faction','reset','compact ghost')}${button('Try a sample opening','demo','compact ghost')}${button('Try a sample Battle','battle-demo','compact ghost')}</div>` : ''}
+      </details><div class="row">${button('Try a sample opening','demo','compact ghost')}${button('Try a sample Battle','battle-demo','compact ghost')}</div>` : ''}
   </div></section>`
 }
 const eventTitle = id => id ? (card(id)?.title ?? EPOCHS[id] ?? '') : '—'
@@ -10966,28 +11006,96 @@ function exportCampaign(checkpoint = false) {
   message(checkpoint ? 'Exported Epoch checkpoint.' : 'Exported campaign.')
 }
 function files() {
+  const stored = checkBrowserSave()
   modal('Saves',`<p class="muted">Export a JSON backup to continue on another device or browser. A backup includes your pending tabletop edits.</p>
     ${storageProblem ? `<p class="error">${clean(storageProblem)}</p>` : '<p class="small">Changes save automatically in this browser.</p>'}
     <p class="small muted">Undo retains up to ${HISTORY_LIMIT} applied steps. Export an Epoch checkpoint to keep a position longer.</p>
-    <div class="row">${button('Export JSON','export','primary')}${button('Import JSON','import','')}${button('Download offline app','offline','ghost')}</div>
-    ${storageLocked && saved ? button('Export original backup','export-raw','ghost') : ''}
+    <div class="row">${button(storageLocked ? 'Export this tab’s save' : 'Export JSON','export','primary')}${button('Import JSON','import','')}${button('Download offline app','offline','ghost')}${storageLocked ? browserBackupButton(stored) : ''}</div>
     <input type="file" id="import-file" accept="application/json,.json" hidden>
     <div class="details">${button('New game','reset','danger ghost')}</div>`,'','files')
 }
-function openNew() {
+function campaignSettings() {
   const game = state()
   const seat = Object.keys(SOLO_SEATS).find(key => SOLO_SEATS[key].join() === humanFactions(game).join()) || 'c'
-  const choices = Object.keys(SOLO_SEATS).map(key => [key,({ britons:'Both Britons',barbarians:'Both Barbarians' }[key] || NAMES[key])])
-  modal('New campaign',`<p class="muted">Choose your scenario, faction and deck. Starting a campaign replaces the current browser save.</p>
-    <form id="new-form" class="stack"><div class="fields">
-      ${field('Scenario',`<select name="scenario">${selectOptions(Object.keys(SCENARIOS).map(title => [title,title]),game.scenario)}</select>`)}
+  return {scenario:game.scenario,seat,difficulty:game.difficulty,deckMode:game.deckMode,variant:game.variant}
+}
+function needsCampaignConfirmation() {
+  return Boolean(storageLocked || state().revealed.length || session.undo.length || session.redo.length || session.work)
+}
+function openNew(settings = campaignSettings()) {
+  const {scenario,seat,difficulty,deckMode,variant} = settings
+  const choices = Object.keys(SOLO_SEATS).map(key => [key,seatNames[key]])
+  checkBrowserSave()
+  const replacing = needsCampaignConfirmation()
+  modal('Campaign setup',`<form id="new-form" class="stack"><div class="fields">
+      ${field('Scenario',`<select name="scenario">${selectOptions(Object.keys(SCENARIOS).map(title => [title,title]),scenario)}</select>`)}
       ${field('You play',`<select name="seat">${selectOptions(choices,seat)}</select>`)}
-      ${field('Difficulty',`<select name="difficulty">${selectOptions(DIFFICULTIES.map(label => [label,label]),game.difficulty)}</select>`)}
-      ${field('Deck',`<select name="deckMode">${selectOptions([['physical','Physical deck · enter revealed card numbers'],['digital','Digital deck · reveal in app']],game.deckMode || 'physical')}</select>`)}
+      ${field('Difficulty',`<select name="difficulty">${selectOptions(DIFFICULTIES.map(label => [label,label]),difficulty)}</select>`)}
+      ${field('Deck',`<select name="deckMode">${selectOptions(Object.entries(deckNames),deckMode)}</select>`)}
     </div>
-    <p class="small muted" data-setup-entropy${game.scenario === 'Petty Tyrants' && seat === 'britons' ? '' : ' hidden'}>Petty Tyrants starts at Fragmentation. Entropy applies immediately, so you start with the Briton faction farther from victory. On a tie, you choose.</p>
-    ${descriptorField({key:'variant',label:'Use the optional setup changes (Petty Tyrants and The Harder They Fall)',type:'check'},{variant:game.variant})}
-    <p class="small muted">${EDITION}</p><button type="submit" class="btn primary">Start new game</button></form>`,button('Cancel','close','ghost'),'reset')
+    <p class="small muted">With a physical deck, enter the cards you reveal. With a digital deck, the app reveals them.</p>
+    <p class="small muted" data-setup-entropy${scenario === 'Petty Tyrants' && seat === 'britons' ? '' : ' hidden'}>Petty Tyrants starts at Fragmentation. Entropy applies immediately, so you start with the Briton faction farther from victory. On a tie, you choose.</p>
+    ${descriptorField({key:'variant',label:'Use the optional setup changes (Petty Tyrants and The Harder They Fall)',type:'check'},{variant})}
+    <button type="submit" class="btn primary">${replacing ? 'Review new campaign' : 'Use this setup'}</button></form>`,
+    button('Return to campaign','close','ghost'),'reset')
+}
+function startNewCampaign(settings, stored) {
+  const {scenario,seat,difficulty,deckMode,variant} = settings
+  const game = opening(undefined,{scenario,seat,difficulty,deckMode,variant:Boolean(variant)})
+  settleEntropy(game)
+  const conflict = replaceCampaign(fresh(game),stored)
+  if (conflict) showCampaignReview(settings,conflict.stored,true)
+  else message('New campaign ready.')
+}
+function reviewNewCampaign(settings) {
+  const stored = checkBrowserSave()
+  if (!needsCampaignConfirmation()) {
+    startNewCampaign(settings,stored)
+    return
+  }
+  showCampaignReview(settings,stored)
+}
+function browserBackupButton(stored) {
+  if (typeof stored !== 'string') return ''
+  const label = storageProblem === unreadableSave ? 'Export original backup' : 'Export browser save'
+  return button(label,'export-stored','compact')
+}
+function campaignDescription(game) {
+  const factions = humanFactions(game).map(faction => NAMES[faction]).join(' + ')
+  const progress = game.result ? 'Completed' : game.current ? 'Card #'+game.current : 'Before opening cards'
+  return clean(`${game.scenario} · ${factions} · ${game.difficulty} · ${progress}`)
+}
+function browserSaveDescription(stored) {
+  if (stored === null) return 'The browser save was removed.'
+  if (stored === undefined) return 'The browser save is unavailable.'
+  try { return campaignDescription(parseSave(stored).game) }
+  catch { return 'The browser save could not be read.' }
+}
+function campaignsToReplace(stored) {
+  const local = `<section class="campaign-review"><h3>${storageLocked ? 'This tab’s campaign' : 'Campaign to replace'}</h3>
+    <p class="muted">${campaignDescription(state())}</p>
+    <div class="row">${button(storageLocked ? 'Export this tab’s save' : 'Export current save','export','compact')}</div></section>`
+  if (!storageLocked) return local
+  return `<section class="campaign-review callout warm"><h3>Browser save</h3>
+    <p class="small">${browserSaveDescription(stored)}</p>
+    <div class="row">${browserBackupButton(stored)}</div></section>${local}`
+}
+function replacementNotice(updated) {
+  return updated ? '<p class="callout warm small" role="alert">The browser save changed. Review the updated save before continuing.</p>' : ''
+}
+function showCampaignReview(settings,stored,updated = false) {
+  const {scenario,seat,difficulty,deckMode,variant} = settings
+  const optional = SCENARIOS[scenario].optional ? (variant ? 'Enabled' : 'Disabled') : 'Unavailable for this scenario'
+  const fields = [['Scenario',scenario],['You play',seatNames[seat]],['Difficulty',difficulty],
+    ['Deck',deckNames[deckMode]],['Optional setup',optional]]
+  modal('Replace current campaign?',`${replacementNotice(updated)}
+    <section class="campaign-review callout"><h3>New setup</h3>
+      <dl class="setup-summary">${fields.map(([label,value]) => `<dt>${label}</dt><dd>${clean(value)}</dd>`).join('')}</dl></section>
+    ${campaignsToReplace(stored)}
+    <p class="muted small">${storageLocked ? 'Replacing overwrites the browser save and clears this tab’s progress.' : 'Replacing the campaign clears its board, pending choices and Undo history.'}</p>`,
+    button('Back to setup','reset-back','ghost')+button('Replace campaign','reset-confirm','primary'),
+    'reset-review',{settings,stored})
+  dialog.scrollTop = 0
 }
 function openBattleDemo() {
   ensure(!state().current,'Start the Battle example before opening a campaign.')
@@ -11009,7 +11117,15 @@ async function completeImport(file) {
   if (!file) return
   ensure(file.size < 5_000_000,'Choose a save under 5 MB.')
   const loaded = parseSave(await file.text())
-  modal('Import campaign',`<p>Load the ${clean(loaded.game.scenario)} save with ${loaded.game.revealed.length} revealed cards?</p><p class="muted">This replaces the current campaign in this browser.</p>`,button('Cancel','files','ghost')+button('Load campaign','import-confirm','primary'),'import',loaded)
+  reviewImport(loaded,checkBrowserSave())
+}
+function reviewImport(loaded,stored,updated = false) {
+  modal('Import campaign',`${replacementNotice(updated)}
+    <p>Load the ${clean(loaded.game.scenario)} save with ${loaded.game.revealed.length} revealed cards?</p>
+    ${storageLocked ? campaignsToReplace(stored) : ''}
+    <p class="muted">This replaces the current campaign in this browser.</p>`,
+    button('Cancel','files','ghost')+button('Load campaign','import-confirm','primary'),'import',{loaded,stored})
+  dialog.scrollTop = 0
 }
 function resumeEditor() {
   const work = session.work
@@ -11029,22 +11145,20 @@ function resumeEditor() {
     correction()
   }
 }
-function reloadStorage(nextSession) {
-  try {
-    saved = localStorage.getItem(STORAGE_KEY)
-    storageLocked = false
-  } catch {
-    storageProblem = 'Autosave is unavailable. Export a JSON save to keep your progress.'
-  }
+function replaceCampaign(nextSession,expectedSave) {
+  // Confirm the exact browser save being replaced. If storage is unavailable,
+  // play can continue in memory and the autosave warning stays visible.
+  const conflict = writeBrowserSave(nextSession,expectedSave)
+  if (conflict) return conflict
   session = nextSession
   proposal = null
   editorReturn = null
   journalFilters = {}
   dismiss()
   tab = 'play'
-  save()
   render()
   resumeEditor()
+  return null
 }
 function showError(error) {
   const node = dialog.querySelector('#dialog-error')
@@ -11183,9 +11297,31 @@ function handleAction(action,value) {
     }
     case 'export': exportCampaign(); return
     case 'checkpoint': exportCampaign(true); return
-    case 'export-raw': download('Pendragon_Original_Backup.json',saved,'application/json'); return
+    case 'export-stored': {
+      const stored = checkBrowserSave()
+      if (dialogView === 'reset-review' && stored !== dialogData.stored) {
+        showCampaignReview(dialogData.settings,stored,true)
+        return
+      }
+      if (dialogView === 'import' && stored !== dialogData.stored) {
+        reviewImport(dialogData.loaded,stored,true)
+        return
+      }
+      ensure(typeof stored === 'string','The browser save is unavailable.')
+      const name = storageProblem === unreadableSave ? 'Pendragon_Original_Backup.json' : 'Pendragon_Browser_Save.json'
+      download(name,stored,'application/json')
+      message('Exported browser save.')
+      return
+    }
     case 'import': dialog.querySelector('#import-file').click(); return
-    case 'import-confirm': reloadStorage(dialogData); message('Campaign loaded.'); return
+    case 'import-confirm': {
+      ensure(dialogView === 'import','Review the imported campaign first.')
+      const {loaded,stored} = dialogData
+      const conflict = replaceCampaign(loaded,stored)
+      if (conflict) reviewImport(loaded,conflict.stored,true)
+      else message('Campaign loaded.')
+      return
+    }
     case 'offline': {
       const html = document.documentElement.cloneNode(true)
       const head = html.querySelector('head')
@@ -11198,6 +11334,16 @@ function handleAction(action,value) {
       return
     }
     case 'reset': openNew(); return
+    case 'reset-back': {
+      ensure(dialogView === 'reset-review','Open campaign setup first.')
+      openNew(dialogData.settings)
+      return
+    }
+    case 'reset-confirm': {
+      ensure(dialogView === 'reset-review','Review the new campaign before replacing the save.')
+      startNewCampaign(dialogData.settings,dialogData.stored)
+      return
+    }
   }
 }
 
@@ -11293,11 +11439,7 @@ document.addEventListener('submit',event => {
       commit(plan.after,plan.label)
     }
     if (form.id === 'new-form') {
-      const {scenario,seat,difficulty,deckMode,variant} = Object.fromEntries(new FormData(form))
-      const game = opening(undefined,{scenario,seat,difficulty,deckMode,variant:Boolean(variant)})
-      settleEntropy(game)
-      reloadStorage(fresh(game))
-      message('New campaign ready.')
+      reviewNewCampaign(Object.fromEntries(new FormData(form)))
     }
     if (form.id === 'battle-form') {
       const record = session.work.input.battle
@@ -11341,11 +11483,7 @@ dialog.addEventListener('cancel',event => {
   dismiss()
 })
 window.addEventListener('storage',event => {
-  if (event.key === STORAGE_KEY && event.newValue !== saved) {
-    storageLocked = true
-    storageProblem = 'Another tab changed the save. Export this tab’s progress or reload the newer save.'
-    showStorageProblem()
-  }
+  if (event.key === STORAGE_KEY || event.key === null) checkBrowserSave()
 })
 render()
 resumeEditor()
