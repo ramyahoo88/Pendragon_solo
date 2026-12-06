@@ -149,7 +149,7 @@ export function runGrantedEvent(state,id,faction,side,operation,roll,fight,reply
   const arrivals = []
   const {owner,command,feat,options} = grant
   const args = {faction:owner,command,feat,options:{...options,onArrival:names => arrivals.push(...names)},input,rows,featRows}
-  const result = ['Battle','Intercept','Raid'].includes(command) ? runMilitary(state,args,roll,fight,reply) : runCommand(state,args,roll)
+  const result = ['Battle','Intercept','Raid'].includes(command) ? runMilitary(state,args,roll,fight,reply) : runCommand(state,args,roll,reply)
   if (result) notes.push(result)
   if (grant.rule.follow === 'return') {
     const name = rows[0].space

@@ -382,6 +382,7 @@ function poolPanel(game) {
   const free = availability(game)
   return panel('Available forces',`<div class="table-wrap"><table><tbody>${Object.entries(free).map(([key,value]) => `<tr><td>${PIECES[key]}</td><td>${value}</td></tr>`).join('')}
   ${Object.entries(POOLS).map(([key,label]) => `<tr><td>${label}</td><td>${game.pools[key]}</td></tr>`).join('')}
+  ${game.markers[68]?.side === 'shaded' || game.tracks.niall ? `<tr><td>${button('Raiders in Niall’s box','edit-niall','link')}</td><td>${game.tracks.niall}</td></tr>` : ''}
   <tr><td>Off-board gold</td><td>${goldAvailable(game)}</td></tr></tbody></table></div>${button('Correct tabletop state','edit-tracks','ghost')}`)
 }
 function journalEntries(game) {
@@ -459,6 +460,8 @@ const epochNotes = {
   'Recovery & Reset':'§6.7. Trim excess Prosperity before restoring it. Clear Momentum and reset Eligibility before returning to the postponed Event.',
 }
 const eventNotes = {
+  '22/unshaded':'§§8.3.1–3. Two Comitates can go in any eligible Briton-controlled space. If the placements have equal effect, Non-players select randomly. With more than six spaces, roll the Random Spaces Table column (D4) and row (D6), then follow its arrows to the first eligible space.',
+  '68/shaded':'Playbook p.57. Choose how many Scotti Raiders to add from Niall’s box after the regular landing roll and any reductions, before Plunder or combat. Raiders put in the box earlier in this Raid can be used immediately.',
   '7/unshaded':'Playbook p.43. Cavalry can withdraw after Charge into a Fort or Town. An allied owner still decides admission.',
   '10/unshaded':'§6.1. Skip this Annona phase while its Momentum is active.',
   '16/shaded':'Playbook p.45. Militia cannot cooperate with Dux pieces. When both are present, the lead faction or a defending Dux Fort determines who sits out.',
@@ -551,8 +554,9 @@ const workBoard = () => session.work?.draft || state()
 
 function diceList(dice,fold = false) {
   if (!dice.length) return ''
-  const list = `<ul class="guide-list small">${dice.map(d => `<li>${clean(d.label)} · D${d.sides} = ${d.value}</li>`).join('')}</ul>`
-  return fold ? `<details><summary>${dice.length} recorded die ${dice.length === 1 ? 'roll' : 'rolls'}</summary>${list}</details>` : list
+  const list = `<ul class="guide-list small">${dice.map(d => `<li>${clean(d.label)} · D${d.sides} = ${d.value}${d.spaceChoice ? '<br>'+clean(d.spaceChoice) : ''}</li>`).join('')}</ul>`
+  const shortSelection = dice.length <= 3 && dice.some(die => die.spaceChoice)
+  return fold ? `<details${shortSelection ? ' open' : ''}><summary>${dice.length} recorded die ${dice.length === 1 ? 'roll' : 'rolls'}</summary>${list}</details>` : list
 }
 function diffList(before,after,sequenceExplained = false) {
   const {changes,tracks} = boardDiff(before,after)
@@ -697,8 +701,8 @@ function bindEditorDraft(form,strict) {
     const target = draft.land[name]
     const region = BY_NAME[name]
     const city = region.terrain === 'City'
-    for (const [name,min,max] of [['pop',0,printedPopulation(draft,name)+(city ? 0 : 1)],['lower',0,city ? region.printed*2 : region.printed+1],...(!city ? [['upper',0,region.printed+1]] : [])]) {
-      if (strict) ensure(valid(name,min,max),'Check the Population and Prosperity fields.')
+    for (const [fieldKey,min,max] of [['pop',0,printedPopulation(draft,name)+(city ? 0 : 1)],['lower',0,city ? region.printed*2 : region.printed+1],...(!city ? [['upper',0,region.printed+1]] : [])]) {
+      if (strict) ensure(valid(fieldKey,min,max),'Check the Population and Prosperity fields.')
     }
     if (valid('pop',0,printedPopulation(draft,name)+(city ? 0 : 1))) target.pop = read('pop')
     if (valid('lower',0,city ? region.printed*2 : region.printed+1)) target.pros[0] = read('lower')
@@ -808,6 +812,14 @@ function repeatCount(spec,key,input) {
 }
 function operationRowFields(spec,prefix,input) {
   const mode = input[prefix+'mode'] || spec.rows.find(item => item.key === 'mode')?.default
+  if (spec.rowFields) {
+    const rows = spec.rowFields(input[prefix+'space'],input[prefix+'route'])
+    for (const key of ['route','via']) {
+      const value = input[prefix+key]
+      if (value && !rows.find(field => field.key === key)?.options.some(([id]) => id === value)) delete input[prefix+key]
+    }
+    return rows
+  }
   return spec.rows.filter(item => !item.mode || item.mode === mode)
 }
 function repeatedFields(spec,key,input,title) {
@@ -872,7 +884,19 @@ function targetMap(name) {
   const spec = rows && operationRowFields(rows,match[1]+match[2]+'-',input).find(field => field.key === match[3])
   const targets = new Set(spec?.options.map(([key]) => key).filter(key => Object.hasOwn(BY_NAME,key)))
   ensure(targets.size,'No spaces are available for this target.')
-  modal(clean(spec.label),renderMap(workBoard(),targets),button('Back to action','action-back','ghost'),'target-map',{name,targets})
+  const scrollTop = dialog.scrollTop
+  modal(clean(spec.label),renderMap(workBoard(),targets),button('Back to action','map-back','ghost'),'target-map',{name,targets,scrollTop})
+  dialog.scrollTop = 0
+}
+function returnFromTargetMap(value) {
+  const {name,targets,scrollTop} = dialogData
+  if (value !== undefined) {
+    ensure(targets.has(value),'Choose an available space.')
+    changeWork('action',name,value)
+  }
+  actionDialog()
+  dialog.querySelector(`[name="${CSS.escape(name)}"]`)?.focus({preventScroll:true})
+  dialog.scrollTop = scrollTop
 }
 function actionDialog(choice = null, guidance = null) {
   const game = state()
@@ -1082,13 +1106,15 @@ function resumeBattle() {
   const {prompt} = result
   const supply = prompt.supply
   const values = record.countDraft?.values ?? counts?.map(() => 0)
-  const raidChoice = prompt.stage.includes('Raid') || prompt.stage === 'Conspiratio Barbarica'
+  const actionChoice = !prompt.context && (prompt.stage.includes('Raid') || ['Conspiratio Barbarica','Niall’s box','Settle','Invite'].includes(prompt.stage))
   const choiceFields = counts ? `<div class="fields">${counts.map(({label,max},index) => {
     const choices = Array.from({length:max+1},(_,n) => [n,!supply && n === max ? `All (${max})` : String(n)])
     return field(clean(label),`<select name="piece-count">${selectOptions(choices,values[index])}</select>`)
-  }).join('')}</div>` : field('Tactical choice',`<select name="answer">${selectOptions(prompt.options.map(option => [option.value,option.label]),prompt.defaultValue)}</select>`)
-  const continueLabel = supply ? 'Confirm Raider placement' : counts ? 'Confirm Omens selection' : raidChoice ? 'Continue action' : 'Continue Battle'
+  }).join('')}</div>` : prompt.confirmLabel ? `<input type="hidden" name="answer" value="${clean(prompt.defaultValue)}">` :
+    field(actionChoice ? 'Your choice' : 'Tactical choice',`<select name="answer">${selectOptions(prompt.options.map(option => [option.value,option.label]),prompt.defaultValue)}</select>`)
+  const continueLabel = prompt.confirmLabel || (supply ? 'Confirm Raider placement' : counts ? 'Confirm Omens selection' : actionChoice ? 'Continue action' : 'Continue Battle')
   modal(clean(prompt.stage),`<p class="muted">${clean(prompt.name)}</p><h3>${clean(prompt.title)}</h3>
+    ${prompt.detail ? `<p class="callout">${clean(prompt.detail)}</p>` : ''}
     ${prompt.raid ? `<div class="callout small"><p>${prompt.raid.landed} Raiders landed · ${prompt.raid.plunder} Plunder collected.</p>
       <p class="muted">Only these newly landed Raiders take part in this Battle.</p></div>` : ''}
     ${battlePosition(prompt.context)}
@@ -1099,10 +1125,10 @@ function resumeBattle() {
       ${choiceFields}
       <button class="btn primary" type="submit" ${supply && reusedRaiderCount(values) > supply.shortfall ? 'disabled' : ''}>${continueLabel} ${icon('arrow')}</button>
     </form>
-    ${prompt.progress.length ? ruleNotes(prompt.progress,raidChoice ? 'Action so far' : 'Battle so far') : ''}
+    ${prompt.progress.length && !prompt.confirmLabel ? ruleNotes(prompt.progress,actionChoice ? 'Action so far' : 'Battle so far') : ''}
     ${prompt.context ? ruleNotes([commandNotes.Battle]) : ''}
     ${supply ? '' : diceList(result.dice,true)}`,
-    (answers.length ? button('Previous choice','battle-back','ghost') : '')+button(raidChoice ? 'Close action' : 'Close Battle','close','ghost'),
+    (answers.length ? button('Previous choice','battle-back','ghost') : '')+button(actionChoice ? 'Close action' : 'Close Battle','close','ghost'),
     'battle',{countIndex:counts ? prompt.index : null,supply})
 }
 function previousTacticalChoice() {
@@ -1147,7 +1173,8 @@ function bot(choices = {}) {
   } else if (proposal.mode === 'battle') {
     startBattleJob({kind:'action',label:NAMES[faction]+' · '+proposal.title,description:proposal.title,
       option:proposal.option,faction,dice:proposal.dice,origin:proposal.base,requests:proposal.requests,afterRaid:proposal.afterRaid,
-      overrides:proposal.overrides,descriptionText:proposal.description,decision:proposal.decision})
+      overrides:proposal.overrides,descriptionText:proposal.description,decision:proposal.decision,
+      steps:proposal.steps,inviteBeforeIntercept:proposal.inviteBeforeIntercept})
   } else if (proposal.mode === 'player-event') {
     actionDialog('event',proposal)
   } else {
@@ -1495,14 +1522,8 @@ function handleAction(action,value) {
     }
     case 'action-back': actionDialog(); return
     case 'target-map': targetMap(value); return
-    case 'target-pick': {
-      ensure(dialogView === 'target-map' && dialogData.targets.has(value),'Choose an available space.')
-      const {name} = dialogData
-      changeWork('action',name,value)
-      actionDialog()
-      dialog.querySelector(`[name="${CSS.escape(name)}"]`)?.focus({preventScroll:true})
-      return
-    }
+    case 'map-back': returnFromTargetMap(); return
+    case 'target-pick': returnFromTargetMap(value); return
     case 'event-battle': eventBattleDialog(); return
     case 'battle-back': previousTacticalChoice(); return
     case 'battle-demo': openBattleDemo(); return
@@ -1529,10 +1550,15 @@ function handleAction(action,value) {
     }
     case 'mapmode': mapMode = mapMode === 'map' ? 'list' : 'map'; render(); return
     case 'files': files(); return
-    case 'close': dismiss(); return
+    case 'close': if (dialogView === 'target-map') returnFromTargetMap(); else dismiss(); return
     case 'region': showRegion(value); return
     case 'edit-region': if (session.work?.kind === 'action' || session.work?.kind === 'epoch') { message('Finish or discard the current tabletop draft first.'); return } openEditor('region',value,'correction'); return
-    case 'edit-tracks': if (session.work?.kind === 'action' || session.work?.kind === 'epoch') { message('Finish or discard the current tabletop draft first.'); return } openEditor('tracks','','correction'); return
+    case 'edit-tracks':
+    case 'edit-niall':
+      if (session.work?.kind === 'action' || session.work?.kind === 'epoch') { message('Finish or discard the current tabletop draft first.'); return }
+      openEditor('tracks','','correction')
+      if (action === 'edit-niall') dialog.querySelector('[name="niall"]')?.focus()
+      return
     case 'draft-tracks': openEditor('tracks'); return
     case 'editor-back': editorBack(); return
     case 'correction-preview': {
@@ -1691,11 +1717,13 @@ document.addEventListener('change',async event => {
         }
       }
       const advanced = target.closest('details')?.open
+      const scrollTop = dialog.scrollTop
       actionDialog()
       if (target.dataset.refresh || advanced) {
         const refocused = dialog.querySelector('[name="'+CSS.escape(target.name)+'"]')
         if (advanced && refocused?.closest('details')) refocused.closest('details').open = true
         refocused?.focus({preventScroll:true})
+        dialog.scrollTop = scrollTop
       }
     }
   } catch (error) { showError(error) }
@@ -1784,7 +1812,8 @@ document.addEventListener('submit',event => {
 })
 dialog.addEventListener('cancel',event => {
   event.preventDefault()
-  dismiss()
+  if (dialogView === 'target-map') returnFromTargetMap()
+  else dismiss()
 })
 window.addEventListener('storage',event => {
   if (event.key === STORAGE_KEY || event.key === null) checkBrowserSave()

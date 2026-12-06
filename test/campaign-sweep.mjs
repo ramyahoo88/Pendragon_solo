@@ -144,7 +144,7 @@ function run(settings,seed,active,counts) {
           else if (proposal.mode === 'battle') {
             game = replay(game,{kind:'action',option:proposal.option,description:proposal.title,origin:proposal.base,
               dice:proposal.dice,requests:proposal.requests,afterRaid:proposal.afterRaid,overrides:proposal.overrides,
-              descriptionText:proposal.description},counts)
+              descriptionText:proposal.description,steps:proposal.steps,inviteBeforeIntercept:proposal.inviteBeforeIntercept},counts)
           } else if (proposal.mode === 'player-event') game = recipientAction(game,proposal,counts,active)
           else throw new Error('Unexpected bot mode: '+proposal.mode+' · '+proposal.title)
         }

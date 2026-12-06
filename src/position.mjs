@@ -9,7 +9,7 @@ export const clamp = (n, min = 0, max = 80) => Math.max(min, Math.min(n, max))
 export const ensure = (condition, message) => { if (!condition) throw new Error(message) }
 export function makeRoller(state, history, scripted = []) {
   let index = 0
-  return (sides, label) => {
+  const roll = (sides, label) => {
     let n = state.rng
     n ^= n << 13
     n ^= n >>> 17
@@ -20,6 +20,8 @@ export function makeRoller(state, history, scripted = []) {
     history.push({sides,value,label})
     return value
   }
+  roll.explainSpace = text => { history[history.length-1].spaceChoice = text }
+  return roll
 }
 export const isRoman = state => state.imperium[0] === 'r'
 export const isFragmentation = state => state.imperium === 'f'

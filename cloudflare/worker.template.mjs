@@ -18,7 +18,7 @@ export default {
         'Cache-Control':'no-cache',
         'X-Content-Type-Options':'nosniff',
         'Referrer-Policy':'strict-origin-when-cross-origin',
-        ...(offline ? {'Content-Disposition':'attachment; filename="Pendragon_Solo_v1.0.1.html"'} : {}),
+        ...(offline ? {'Content-Disposition':`attachment; filename="Pendragon_Solo_v${CONFIG.version}.html"`} : {}),
       }});
     }
     // The preceding deployment is immutable. Forward all other games and

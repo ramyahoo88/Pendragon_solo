@@ -1,4 +1,4 @@
-# Pendragon Solo Companion v1.0.1
+# Pendragon Solo Companion v1.0.2
 
 Play a tabletop campaign of *Pendragon: The Fall of Roman Britain* from setup through final scoring. The companion tracks Britain, resolves Commands and Battles, and runs the four Non-player factions. Keep the physical deck and enter the two revealed card numbers, or let the digital deck handle card order and reveals.
 
@@ -79,6 +79,8 @@ In v0.3.10, the Event tests cover reusing units with an empty or partial supply,
 In v0.3.11, the audit tests cover the new Event donors, saved Raid donor counts and dice, and both Non-player Reinforce rules under St Germanus. Seed blocks 1031000 (default tactical choices) and 1033000 (last tactical choice) reached scoring in all 384 campaigns.
 
 In v1.0.1, the Raid timing tests cover both Barbarians, multiple targets, Event grants, Conspiratio Barbarica, Deep Raid and Ravage reactions, newly landed participants, old preselected inputs, and save/resume with Undo and Redo. The public app advances from v1.0.0; earlier source development used v0.3.11.
+
+In v1.0.2, Scotti can allocate Raiders from Niall’s box after each target rolls, including Raiders just added to the box. Settle offers its follow-up after conversion rolls. Unshaded #22 uses the printed random selection among equally eligible spaces. The action summary and Journal explain space-selection rolls. Invite shows the pieces, site and Foederati color before Intercept. Map selection returns to its place in the form, Deep Raid lists legal routes, and Board shows an editable Niall’s box while its Capability is active.
 
 ## Cloudflare publication
 

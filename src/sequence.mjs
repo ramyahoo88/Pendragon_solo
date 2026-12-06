@@ -254,10 +254,13 @@ export function resolveAnnona(state, paid, options = {}) {
   const wealthPaid = state.tracks.wealth-account.tracks.wealth
   Object.assign(state.tracks,account.tracks)
   let releasedGroups = 0
+  const startingRenown = {s:state.tracks.s,x:state.tracks.x}
+  const transferred = {s:0,x:0}
   for (const group of groups) {
     const { id, nation, name, key, employer, due } = group
     const space = state.land[name]
     if (due === 0 || paidGroups.has(id)) {
+      transferred[nation] += on(space,key)
       changeTrack(state, nation, on(space, key))
     } else {
       releasedGroups++
@@ -285,6 +288,9 @@ export function resolveAnnona(state, paid, options = {}) {
     return `${NAMES[payer]} pays ${costs[payer]} for ${count} Foederati ${count === 1 ? 'group' : 'groups'}${fromWealth}.`
   })
   if (releasedGroups) notes.push(`${releasedGroups} unpaid Foederati ${releasedGroups === 1 ? 'group revolts' : 'groups revolt'}.`)
+  for (const nation of ['s','x']) if (transferred[nation]) {
+    notes.push(`${NAMES[nation]} transfer ${transferred[nation]} Foederati Plunder to Renown during Annona (${startingRenown[nation]} → ${state.tracks[nation]}).`)
+  }
   return notes.join(' ') || 'All Foederati Warbands already carry their payment.'
 }
 function botAnnonaPayments(groups,payer,covered,account,roll) {
@@ -410,7 +416,7 @@ export function annonaChoices(state,input = {},nation = null) {
     fields.unshift({name:'blueConsent',label:'Civitates permits Dux to use blue Resources',type:'checkbox',defaultValue:false,refresh:true})
   }
   const scope = nation === 'x' ? 'Only Saxon Foederati resolve Annona now. ' : ''
-  const help = groups.length ? scope+'Dux pays first, then Civitates. A player can cover either color. Non-players pay their own groups.' :
+  const help = groups.length ? scope+'Dux pays first, then Civitates. A player can cover either color. Non-players pay their own groups. Once unpaid groups are released, transfer all Plunder on remaining Foederati to their nation’s Renown now. If all are paid, you can move the Renown markers directly (§6.1, note 2).' :
     scope+'No Foederati Warbands require payment.'
   return {help,fields,annona:{paidByDux,civitates,paymentError,adjustments}}
 }

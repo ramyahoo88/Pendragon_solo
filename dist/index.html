@@ -195,7 +195,7 @@ legend{padding:0 5px;color:var(--muted);font-size:12px;font-weight:650}
 const modules = {"data":{},"cards":{},"scenarios":{},"position":{},"sequence":{},"battle":{},"commands":{},"operations":{},"grants":{},"epoch-economy":{},"events":{},"event-policy":{},"bots":{},"action-resolution":{},"session":{},"ui":{}}
 ;
 (() => {
-const VERSION = '1.0.1'
+const VERSION = '1.0.2'
 const SCHEMA = 1
 const EDITION = 'GMT Living Rules · November 2023'
 const SCENARIO = 'Barbarian Conspiracy'
@@ -634,7 +634,7 @@ const clamp = (n, min = 0, max = 80) => Math.max(min, Math.min(n, max))
 const ensure = (condition, message) => { if (!condition) throw new Error(message) }
 function makeRoller(state, history, scripted = []) {
   let index = 0
-  return (sides, label) => {
+  const roll = (sides, label) => {
     let n = state.rng
     n ^= n << 13
     n ^= n >>> 17
@@ -645,6 +645,8 @@ function makeRoller(state, history, scripted = []) {
     history.push({sides,value,label})
     return value
   }
+  roll.explainSpace = text => { history[history.length-1].spaceChoice = text }
+  return roll
 }
 const isRoman = state => state.imperium[0] === 'r'
 const isFragmentation = state => state.imperium === 'f'
@@ -1198,10 +1200,13 @@ function resolveAnnona(state, paid, options = {}) {
   const wealthPaid = state.tracks.wealth-account.tracks.wealth
   Object.assign(state.tracks,account.tracks)
   let releasedGroups = 0
+  const startingRenown = {s:state.tracks.s,x:state.tracks.x}
+  const transferred = {s:0,x:0}
   for (const group of groups) {
     const { id, nation, name, key, employer, due } = group
     const space = state.land[name]
     if (due === 0 || paidGroups.has(id)) {
+      transferred[nation] += on(space,key)
       changeTrack(state, nation, on(space, key))
     } else {
       releasedGroups++
@@ -1229,6 +1234,9 @@ function resolveAnnona(state, paid, options = {}) {
     return `${NAMES[payer]} pays ${costs[payer]} for ${count} Foederati ${count === 1 ? 'group' : 'groups'}${fromWealth}.`
   })
   if (releasedGroups) notes.push(`${releasedGroups} unpaid Foederati ${releasedGroups === 1 ? 'group revolts' : 'groups revolt'}.`)
+  for (const nation of ['s','x']) if (transferred[nation]) {
+    notes.push(`${NAMES[nation]} transfer ${transferred[nation]} Foederati Plunder to Renown during Annona (${startingRenown[nation]} → ${state.tracks[nation]}).`)
+  }
   return notes.join(' ') || 'All Foederati Warbands already carry their payment.'
 }
 function botAnnonaPayments(groups,payer,covered,account,roll) {
@@ -1354,7 +1362,7 @@ function annonaChoices(state,input = {},nation = null) {
     fields.unshift({name:'blueConsent',label:'Civitates permits Dux to use blue Resources',type:'checkbox',defaultValue:false,refresh:true})
   }
   const scope = nation === 'x' ? 'Only Saxon Foederati resolve Annona now. ' : ''
-  const help = groups.length ? scope+'Dux pays first, then Civitates. A player can cover either color. Non-players pay their own groups.' :
+  const help = groups.length ? scope+'Dux pays first, then Civitates. A player can cover either color. Non-players pay their own groups. Once unpaid groups are released, transfer all Plunder on remaining Foederati to their nation’s Renown now. If all are paid, you can move the Renown markers directly (§6.1, note 2).' :
     scope+'No Foederati Warbands require payment.'
   return {help,fields,annona:{paidByDux,civitates,paymentError,adjustments}}
 }
@@ -2617,7 +2625,7 @@ function commandFeatFields(state,faction,command,feat,options={}) {
     case 'Rule':
       return rowSet([spaceField(),choose('mode','Rule',[['wealth','Convert Resources to Wealth'],['prestige','Reduce Dux Prestige'],['population','Settle a Refugee']],'wealth',true)],1,3,'Choose a mode in each of up to three spaces with Briton Control. Civitates Plunder there is converted to Wealth first.')
     case 'Settle':
-      return rowSet([spaceField(),choose('mode','After any Raider rolls',[['none','Raider rolls only'],['recruit','Pay 3 Renown to recruit'],['settlement','Found a Settlement'],...(faction === 'x' ? [['population','Add Population'],['both','Found a Settlement and add Population']] : [])],'none',true),siteField('site','Settlement site'),qty('bands','Warbands to recruit (blank = maximum)',25,0,''),line('raiders','Returning Raiders for this space','Blank = automatic; e.g. Dobunni=2, Parisi')],1,settleSpaceLimit(state,faction),'Settle where your pieces outnumber everyone else. For Thanet, count each Raider once. Use comma-separated origins, optionally with =count when splitting an origin.')
+      return rowSet([spaceField(),...(command === 'Return' ? [line('raiders','Returning Raiders for this space','Blank = automatic; e.g. Dobunni=2, Parisi')] : [])],1,settleSpaceLimit(state,faction),'Select where your pieces outnumber all others. After returning Raiders roll, choose whether to recruit or exchange Warbands.'+(settleSpaceLimit(state,faction) > 1 && command === 'Return' ? ' To split an origin between Settle spaces, enter the Raider count for each.' : ''))
     case 'Entreat':
       return rowSet([spaceField('Hills Region',spaces(name => BY_NAME[name].terrain === 'Hills')),box('settlement','Replace a Hillfort with a Settlement'),siteField('site','Hillfort site'),qty('bands','Militia to replace',2)],1,1,'Pay 4 Renown to replace pieces in a Hills Region with a Scotti Warband. Pieces without an available replacement stay in place.')
     default:
@@ -3148,7 +3156,37 @@ function returningConnections(state,rows,faction) {
   return new Map(rows.map(({space}) => [space,on(state.land[space],faction+'r')]).filter(([,count]) => count > 0))
 }
 
-function settleFeat(state,rows,{faction,spend,returning,recycle},roll,journal) {
+function settleFollowUp(state,name,faction,recruitLimit,free,rolls,placed,journal,reply) {
+  const space = state.land[name]
+  const bands = on(space,faction+'w')
+  const choices = []
+  if (rolls.length) choices.push({value:'none',mode:'none',label:'Finish with these Warbands'})
+  if (free || state.tracks[faction] >= 3) {
+    for (let n=1;n<=recruitLimit;n++) {
+      choices.push({value:'recruit:'+n,mode:'recruit',bands:n,
+        label:`${free ? 'Recruit' : 'Pay 3 Renown for'} ${n} Warband${n === 1 ? '' : 's'}`})
+    }
+  }
+  const canGrow = faction === 'x' && !isCity(name) && space.pop < printedPopulation(state,name)+1 && bands >= 3
+  if (canGrow) choices.push({value:'population',mode:'population',label:'Exchange 3 Warbands for +1 Population'})
+  if (bands >= 2 && availability(state)[faction+'s'] > 0) {
+    for (const [site,slot] of BY_NAME[name].sites.entries()) {
+      if (space.sites[site]) continue
+      choices.push({value:'settlement:'+site,mode:'settlement',site,label:'Exchange 2 Warbands for a Settlement at '+slot.name})
+      if (canGrow && bands >= 5) choices.push({value:'both:'+site,mode:'both',site,
+        label:'Exchange 5 Warbands for +1 Population and a Settlement at '+slot.name})
+    }
+  }
+  ensure(choices.length,`No Settle option is available in ${name}. Choose another Settle space.`)
+  const conversion = rolls.length ? `Raider rolls: ${rolls.join(', ')}. ${placed} new Warband${placed === 1 ? '' : 's'}. ` : ''
+  const answer = reply({stage:'Settle',name,title:'How will you Settle in '+name+'?',
+    detail:conversion+`You have ${bands} Warbands here and ${state.tracks[faction]} Renown.`,
+    options:choices.map(({value,label}) => ({value,label})),defaultValue:choices[0].value,progress:[...journal]})
+  const chosen = choices.find(choice => choice.value === answer)
+  ensure(chosen,'Choose an available Settle option.')
+  return chosen
+}
+function settleFeat(state,rows,{faction,spend,returning,recycle,options,reply},roll,journal) {
   const nationBand = faction+'w'
   const nationSite = faction+'s'
   const contexts = rows.map(row => {
@@ -3193,31 +3231,34 @@ function settleFeat(state,rows,{faction,spend,returning,recycle},roll,journal) {
     const name = row.space
     const space = state.land[name]
     const claims = reservations.get(name)
-    let matches = 0
+    const rolls = []
     for (const [origin,count] of claims) {
       ensure(typeof roll === 'function','Settle requires a six-sided die roller.')
-      for (let n=0;n<count;n++) if (roll(6,`Settle ${name} from ${origin}`) >= (faction === 'x' ? 4 : 5)) matches++
+      for (let n=0;n<count;n++) rolls.push(roll(6,`Settle ${name} from ${origin}`))
     }
+    const matches = rolls.filter(value => value >= (faction === 'x' ? 4 : 5)).length
     const supply = availability(state)[nationBand]+sum(recycle.filter(entry => entry.group === nationBand).map(entry => entry.rest))
     const rolled = Math.min(supply,matches)
     placeFromStock(state,name,nationBand,rolled,recycle,journal)
-    const mode = row.mode || 'none'
+    const settlements = nativeSettlement(space,faction)
+    const recruitLimit = settlements ? Math.min(settlements+(wasControlled ? space.pop : 0),
+      availability(state)[nationBand]+sum(recycle.filter(entry => entry.group === nationBand).map(entry => entry.rest))) : 0
+    const choice = reply && isHumanFaction(state,faction)
+      ? settleFollowUp(state,name,faction,recruitLimit,options.free,rolls,rolled,journal,reply) : row
+    const mode = choice.mode || 'none'
     ensure(['none','recruit','settlement','population','both'].includes(mode) && (faction === 'x' || !['population','both'].includes(mode)),'Choose a valid Settle operation.')
     ensure(mode !== 'none' || claims.size > 0,`Raider rolls for ${name} require Returning Raiders there or adjacent.`)
     if (claims.size) journal.push(`${name} +${rolled} Warbands from Raider rolls`)
     if (mode === 'recruit') {
-      const settlements = nativeSettlement(space,faction)
-      const legalMax = settlements+(wasControlled ? space.pop : 0)
-      const max = Math.min(legalMax,availability(state)[nationBand]+sum(recycle.filter(entry => entry.group === nationBand).map(entry => entry.rest)))
-      const requested = row.bands === '' || row.bands == null ? max : int(row.bands,'Warbands',25)
-      ensure(settlements && requested > 0 && requested <= max,`Check the native Settlements, starting Control and Available Warbands at ${name}.`)
+      const requested = choice.bands === '' || choice.bands == null ? recruitLimit : int(choice.bands,'Warbands',25)
+      ensure(requested > 0 && requested <= recruitLimit,`Check the native Settlements, starting Control and Available Warbands at ${name}.`)
       spend(3)
       placeFromStock(state,name,nationBand,requested,recycle,journal)
       journal.push(`${name} +${requested} recruited Warbands`)
     }
     if (mode === 'settlement' || mode === 'both') {
       ensure(on(space,nationBand) >= 2 && availability(state)[nationSite] > 0,`Settling ${name} requires two Warbands and an Available Settlement.`)
-      const index = findSite(name,space,row.site,(site,occupant) => !occupant,'a vacant Stronghold Site')
+      const index = findSite(name,space,choice.site,(site,occupant) => !occupant,'a vacant Stronghold Site')
       setPieceAt(state,name,index,nationSite)
       countRemoval(space,nationBand,2)
       journal.push(`${name} +1 Settlement`)
@@ -3295,7 +3336,7 @@ function runCommandFeat(state,{faction,command,feat,options={},rows=[],input={},
   return journal.join('. ')
 }
 
-function runCommand(state,{faction,command,feat,options={},rows=[],featRows=[],input={}},roll) {
+function runCommand(state,{faction,command,feat,options={},rows=[],featRows=[],input={}},roll,reply) {
   checkCommandContext(state,faction,command,feat,options)
   const fields = commandFields(state,faction,command,feat,options)
   ensure(fields,'This action requires the tabletop procedure or Battle resolver.')
@@ -3311,7 +3352,7 @@ function runCommand(state,{faction,command,feat,options={},rows=[],featRows=[],i
   const {spend} = commandEconomy(draft,faction,options,input)
   const journal = []
   const returning = command === 'Return' ? returningConnections(draft,rows,faction) : new Map()
-  const context = {faction,spend,input,options,returning,recycle:recycleEntries(input.recycle,faction,command,feat)}
+  const context = {faction,spend,input,options,returning,reply,recycle:recycleEntries(input.recycle,faction,command,feat)}
   const applyFeat = () => {
     if (feat) executeFeat(draft,feat,featRows,context,roll,journal)
   }
@@ -3347,7 +3388,7 @@ const { battleEnemies, battleTargets, raidReactionSafe } = modules["battle"]
 const { commandEconomy, commandFeatFields, duxPaymentFields, recycleField, runCommandFeat } = modules["commands"]
 const operationTroops = { d:['cav','dxw','dsw'], c:['mil','com','cxw','csw'], x:['xw'], s:['sw'] }
 const pick = (key,label,options,required = true) => ({key,label,type:'select',options:[['','Choose…'],...options],required})
-const check = (key,label) => ({key,label,type:'check',default:false})
+const check = (key,label,checked = false) => ({key,label,type:'check',default:checked})
 const countField = (key,label,defaultValue = '0') => ({key,label,type:'number',min:0,max:30,default:defaultValue})
 const spaceOption = names => names.map(name => [name,name])
 const selected = value => value === true || ['yes','on','1','true'].includes(value)
@@ -3403,6 +3444,24 @@ function raidPaths(state,faction,name,feat) {
     }
   }
   return paths.sort((a,b) => a.minus-b.minus)
+}
+function raidRouteFields(rows,state,faction,feat,name,origin) {
+  if (!name) return rows.filter(field => field.key !== 'via')
+  const paths = raidPaths(state,faction,name,feat)
+  const origins = new Set(paths.map(path => path.key.split('@')[0]))
+  const matching = origins.has(origin) ? paths.filter(path => path.key.split('@')[0] === origin) : paths
+  const via = [...new Set(matching.filter(path => path.deep).map(path => path.key.split('@')[1]))]
+  const required = !matching.some(path => !path.deep)
+  return rows.flatMap(field => {
+    if (field.key === 'route') {
+      if (name === niallBox) return []
+      return [{...field,options:field.options.filter(([key]) => !key || origins.has(key))}]
+    }
+    if (field.key !== 'via') return [field]
+    if (!via.length) return []
+    return [{...field,label:required ? 'Deep Raid via (required)' : 'Deep Raid via',
+      required,options:[['',required ? 'Choose a via space' : 'Direct Raid'],...spaceOption(via)]}]
+  })
 }
 function raidPrice(state,faction,dice,options) {
   if (options.free) return 0
@@ -3505,7 +3564,7 @@ function militaryFields(state,faction,command,feat,options,input = {}) {
     const names = (canReinforce ? REGIONS.map(({name}) => name) : battleTargets(state,faction))
       .filter(name => (!options.regionsOnly || BY_NAME[name].terrain !== 'City') && battleEnemies(state,name,faction).some(owner => enemies.includes(owner)))
     const base = [pick('space','Battle space',spaceOption(names)),pick('enemy','Defender',enemies.map(key => [key,NAMES[key]]),false),
-      ...(['Retaliate','Surprise','Ravage','Ransom'].includes(feat) ? [check('tactic','Use '+feat+' here')] : [])]
+      ...(['Retaliate','Surprise','Ravage','Ransom'].includes(feat) ? [check('tactic',feat === 'Ransom' ? 'Ransom here if eligible' : 'Use '+feat+' here',feat === 'Ransom')] : [])]
     const featFields = commandFeatFields(state,faction,command,feat,options)
     const controls = []
     if (timedBattleFeat(feat)) {
@@ -3550,16 +3609,18 @@ function militaryFields(state,faction,command,feat,options,input = {}) {
     const routes = Object.entries(SEAS).concat([['land','Local Settlement'],['wall','Caledonia']])
     const fee = faction === 's' && hasSide(state,63,'unshaded') ? 1 : 0
     const rows = [
-      pick('space','Raid target',spaceOption(names).concat(useNiall && !options.regionsOnly ? [[niallBox,'Niall’s box']] : [])),pick('route','Route (blank uses least subtraction)',routes,false),
-      ...(feat === 'Surprise' ? [pick('via','Deep Raid via · optional',spaceOption(REGIONS.map(region => region.name)),false),check('tactic','Use Surprise here')] : []),
-      ...(feat === 'Ravage' || feat === 'Ransom' ? [check('tactic','Use '+feat+' here')] : []),
+      {...pick('space','Raid target',spaceOption(names).concat(useNiall && !options.regionsOnly ? [[niallBox,'Niall’s box']] : [])),refresh:true},
+      {...pick('route','Route (blank uses least subtraction)',routes,false),refresh:feat === 'Surprise'},
+      ...(feat === 'Surprise' ? [pick('via','Deep Raid via',[],false),check('tactic','Use Surprise here')] : []),
+      ...(feat === 'Ravage' || feat === 'Ransom' ? [check('tactic',feat === 'Ransom' ? 'Ransom here if eligible' : 'Use Ravage here',feat === 'Ransom')] : []),
       ...(options.free ? [] : [{key:'dice',label:'Raid dice',type:'select',options:[['full',faction === 'x' ? '3D4 · 2 Renown' : `2D4 · ${1+fee} Renown`],['one',faction === 'x' ? '1D4 · 1 Renown' : `1D4 · ${fee ? '1 Renown' : 'free'}`]],default:'full'}]),
-      ...(useNiall ? [countField('niall','Raiders from Niall’s box')] : []),
     ]
     const supply = humanHas(state,faction) ?
       ` ${availability(state)[faction+'r']} Raiders Available. If a roll exceeds supply, you can reuse your own Raiders after the roll.` : ''
+    const boxHelp = useNiall ? ` Niall’s box holds ${state.tracks.niall} Raiders. Choose how many to add after each target rolls.${options.regionsOnly ? '' : ' To use Raiders raised this Raid, list the box before the target you want to reinforce.'}` : ''
     return {minRows:1,maxRows:options.limited ? 1 : options.spaceLimit ?? (faction === 'x' ? 3 : 4),rows,controls:[],
-      help:`Choose the targets in resolution order. ${options.diceOverride ? `Each target rolls ${options.diceOverride}D4. ` : ''}The app rolls landings and applies all Raid modifiers. After each landing and Plunder, choose whether to Battle and whom to fight.${supply}`}
+      rowFields:(name,origin) => raidRouteFields(rows,state,faction,feat,name,origin),
+      help:`Choose the targets in resolution order. ${options.diceOverride ? `Each target rolls ${options.diceOverride}D4. ` : ''}After each landing and Plunder, choose whether to Battle and whom to fight.${boxHelp}${supply}`}
   }
   return null
 }
@@ -3663,7 +3724,8 @@ function runMilitary(state,spec,roll,fight,reply) {
     const key = row.route && row.via ? row.route+'@'+row.via : row.route
     const routes = optionsHere.filter(route => row.via ? route.deep && route.key.endsWith('@'+row.via) : !route.deep)
     const route = key ? routes.find(route => route.key === key) : routes[0]
-    ensure(route,'Choose a legal Raid route to '+row.space+'.')
+    ensure(route,!row.via && optionsHere.some(path => path.deep) && !routes.length ?
+      'Choose a via space for the Deep Raid into '+row.space+'.' : 'Choose a legal Raid route to '+row.space+'.')
     const dice = options.diceOverride ?? (!options.free && row.dice === 'one' ? 1 : faction === 's' ? 2 : 3)
     return {...row,route,dice,cost:raidPrice(state,faction,dice,options)}
   })
@@ -3684,9 +3746,19 @@ function runMilitary(state,spec,roll,fight,reply) {
       notes.push(`${normal} Raiders enter Niall’s box.`)
       continue
     }
-    const extra = Number(row.niall || 0)
-    ensure(inRange(extra,0,faction === 's' && hasSide(state,68,'shaded') ? state.tracks.niall : 0),'The requested Raiders are unavailable in Niall’s box.')
+    const inBox = faction === 's' && hasSide(state,68,'shaded') ? state.tracks.niall : 0
+    let extra = !inBox && humanHas(state,faction) && reply ? 0 : Number(row.niall || 0)
+    if (humanHas(state,faction) && reply && inBox) {
+      const options = Array.from({length:inBox+1},(_,n) => ({value:String(n),label:n ? `Add ${n} · ${normal+n} Raiders land` : 'Keep all in the box'}))
+      const answer = reply({stage:'Niall’s box',name,title:'Add Raiders to '+name+' before Plunder?',
+        detail:`Raid roll ${values.join(' + ')}. After modifiers and available supply, ${normal} regular Raiders land. Niall’s box holds ${inBox}.`,
+        options,defaultValue:String(inRange(extra,0,inBox) ? extra : 0),progress:[...notes]})
+      ensure(options.some(option => option.value === answer),'Choose an available number of Raiders.')
+      extra = Number(answer)
+    }
+    ensure(inRange(extra,0,inBox),'The requested Raiders are unavailable in Niall’s box.')
     changeTrack(state,'niall',-extra)
+    if (extra) notes.push(`${name}: add ${extra} from Niall’s box. ${state.tracks.niall} remain in the box.`)
     const arrive = normal+extra
     const land = state.land[name]
     const oldControl = control(state,name)
@@ -3930,7 +4002,7 @@ function runGrantedEvent(state,id,faction,side,operation,roll,fight,reply) {
   const arrivals = []
   const {owner,command,feat,options} = grant
   const args = {faction:owner,command,feat,options:{...options,onArrival:names => arrivals.push(...names)},input,rows,featRows}
-  const result = ['Battle','Intercept','Raid'].includes(command) ? runMilitary(state,args,roll,fight,reply) : runCommand(state,args,roll)
+  const result = ['Battle','Intercept','Raid'].includes(command) ? runMilitary(state,args,roll,fight,reply) : runCommand(state,args,roll,reply)
   if (result) notes.push(result)
   if (grant.rule.follow === 'return') {
     const name = rows[0].space
@@ -6927,7 +6999,8 @@ function selectBotEventInput(state,id,faction,side,pick) {
     case 22: {
       if (faction === 'd' && !dominates(state,'c')) return null
       const quota = eventFields(state,id,faction,side).find(f => f.name === 'comitates')?.max ?? 0
-      const where = choose('space',name => [ownPieces(state,name,'s')+ownPieces(state,name,'x'),state.land[name].pop])
+      // Each legal space receives the same Comitates. Break the tie per §§8.3.2–3.
+      const where = quota ? choose('space',() => []) : null
       return {dominance:faction === 'd' ? 'm':'c',...(where && quota ? {...where,comitates:quota} : {})}
     }
     case 24:
@@ -7071,12 +7144,21 @@ const makeRoller = positionRoller
 function chooseSpace(names, roll, label) {
   if (!names.length) return null
   if (names.length === 1) return names[0]
+  const landSpaces = names.every(name => Object.hasOwn(BY_NAME,name))
   if (names.length <= 6) {
     let value
-    do { value = roll(names.length <= 4 ? 4 : 6,label) } while (value > names.length)
+    const sides = names.length <= 4 ? 4 : 6
+    do {
+      value = roll(sides,label)
+      if (landSpaces && roll.explainSpace) {
+        const choices = names.map((name,index) => `${index+1} = ${name}`).join(', ')
+        const outcome = value > names.length ? 'outside the candidate list, roll again' : names[value-1]
+        roll.explainSpace(`${choices}. Rolled ${value} → ${outcome}.`)
+      }
+    } while (value > names.length)
     return names[value - 1]
   }
-  if (!names.every(name => Object.hasOwn(BY_NAME,name))) {
+  if (!landSpaces) {
     const bucket = Math.ceil(names.length/6)
     for (;;) {
       const high = chooseSpace(Array.from({length:bucket},(_,index)=>index),roll,label+' · group')
@@ -7090,7 +7172,15 @@ function chooseSpace(names, roll, label) {
   const start = column * 6 + row
   for (let i = 0; i < table.length; i++) {
     const space = table[(start + i) % table.length]
-    if (names.includes(space)) return space
+    if (names.includes(space)) {
+      if (roll.explainSpace) {
+        const path = Array.from({length:i+1},(_,step) => table[(start+step)%table.length] || 'blank')
+        const eligible = names.length === REGIONS.length ? 'All '+names.length+' map spaces qualify.' : 'Eligible spaces: '+names.join(', ')+'.'
+        const selection = i ? `Follow ${path.join(' → ')} to the first eligible space.` : `Select ${space} at the starting cell.`
+        roll.explainSpace(`Random Spaces Table · D4 column ${column+1}, D6 row ${row+1}. ${eligible} ${selection}`)
+      }
+      return space
+    }
   }
   throw new Error('The Random Spaces Table has no eligible entry.')
 }
@@ -7981,9 +8071,10 @@ function planBritonMarch(state,faction,roll,{oneSpace,allowedFeat,blueConsent,fr
   const draft = clone(state)
   const notes = []
   let feat = null
+  let invite
   // §8.8.6 selects destinations after Invite has changed the position.
   if (dux && allowedFeat) {
-    const invite = botInvite(draft,'d',roll,blueConsent)
+    invite = botInvite(draft,'d',roll,blueConsent)
     if (invite) {feat = 'Invite';notes.push(invite)}
   }
   if (canSpend() < fee) return null
@@ -8077,13 +8168,13 @@ function planBritonMarch(state,faction,roll,{oneSpace,allowedFeat,blueConsent,fr
         const ruling = civitatesRule(draft,roll)
         if (ruling.length) {notes.push(...ruling);feat = 'Rule'}
         else {
-          const invite = botInvite(draft,'c',roll)
+          invite = botInvite(draft,'c',roll)
           if (invite) {notes.push(invite);feat = 'Invite'}
         }
       }
     }
   }
-  return {state:draft,title:`March${feat ? ' + '+feat : ''}`,desc:notes.join('. '),feat,arrivals:[...destinationsUsed]}
+  return {state:draft,title:`March${feat ? ' + '+feat : ''}`,desc:notes.join('. '),steps:inviteSteps(notes,invite),feat,arrivals:[...destinationsUsed]}
 }
 function interceptReach(state,origin,target) {
   if (origin === target) return true
@@ -8116,15 +8207,16 @@ function planDuxIntercept(start,roll,{oneSpace,allowedFeat,blueConsent,free=fals
   })))
   let feat = null
   let retaliate = null
+  let invite
   if (allowedFeat) {
     const eligible = choices.filter(({name,defender}) => hasStronghold(draft.land[name],[defender]))
     const name = chooseSpace([...new Set(eligible.map(item => item.name))],roll,'Dux Intercept · Retaliate')
     retaliate = eligible.find(item => item.name === name) ?? null
     if (!retaliate) {
-      const invited = botInvite(draft,'d',roll,blueConsent)
-      if (invited) {
+      invite = botInvite(draft,'d',roll,blueConsent)
+      if (invite) {
         feat = 'Invite'
-        notes.push(invited)
+        notes.push(invite)
       }
     }
   }
@@ -8194,7 +8286,7 @@ function planDuxIntercept(start,roll,{oneSpace,allowedFeat,blueConsent,free=fals
   for (const {name,defender} of battles) notes.push(`${name} · engage ${on(draft.land[name],defender+'r')} ${NAMES[defender]} Raiders`)
   if (engagements <= threshold) return null
   // §8.8.1 sends an eligible Intercept straight to Battle if no Troops move and no Feat applies.
-  return {state:draft,requests:battles,feat,notes,battleInstead:!free && !moved && !feat}
+  return {state:draft,requests:battles,feat,notes,invite,battleInstead:!free && !moved && !feat}
 }
 
 function duxBuild(state,roll,blueConsent = false) {
@@ -8291,6 +8383,9 @@ function civitatesRule(state,roll) {
   return notes
 }
 
+function inviteSteps(notes,invite) {
+  if (invite) return notes.map(note => note === invite ? {heading:'Invite',lines:[invite]} : note)
+}
 function botInvite(state,faction,roll,blueConsent = false) {
   if (isFragmentation(state)) return null
   const nation = roll(6,`${NAMES[faction]} Invite nationality`) <= 3 ? 's' : 'x'
@@ -8307,7 +8402,9 @@ function botInvite(state,faction,roll,blueConsent = false) {
     space.sites[slot] = {piece,employer:faction}
     const number = Math.min(nation === 'x' ? 3 : 2,pool[barband])
     space.units[faction+barband][0] += number
-    return `Invite ${NAMES[nation]} Foederati at ${name}.`
+    const nationality = nation === 'x' ? 'Saxon' : 'Scotti'
+    const color = faction === 'd' ? 'red' : 'blue'
+    return `${name} · place 1 ${nationality} Settlement at ${BY_NAME[name].sites[slot].name} and ${number} ${nationality} Warband${number === 1 ? '' : 's'} in the Region. Mark them as ${color} Foederati for ${NAMES[faction]}.`
   }
   if (!botHasHuman(state,partner)) return null
   const convert = suitable.flatMap(({name}) => ['x','s'].map(nation => {
@@ -8326,6 +8423,8 @@ function botInvite(state,faction,roll,blueConsent = false) {
   const from = state.land[target.name]
   const oldGroup = partner+target.nation+'w'
   const newGroup = faction+target.nation+'w'
+  const warbands = on(from,oldGroup)
+  const sites = BY_NAME[target.name].sites.filter((_,index) => from.sites[index]?.piece === target.nation+'s' && from.sites[index].employer === partner)
   const spend = faction === 'd' ? spendDux : spendCivitates
   spend(state,target.total,blueConsent)
   from.units[newGroup][0] += on(from,oldGroup)
@@ -8334,7 +8433,8 @@ function botInvite(state,faction,roll,blueConsent = false) {
   for (const slot of from.sites) {
     if (slot?.piece === target.nation+'s' && slot.employer === partner) slot.employer = faction
   }
-  return `${target.name} · convert ${target.total} ${NAMES[target.nation]} Foederati for ${target.total} Resources.`
+  const pieces = [warbands ? `${warbands} Warband${warbands === 1 ? '' : 's'}` : '',...sites.map(slot => 'the Settlement at '+slot.name)].filter(Boolean).join(' and ')
+  return `${target.name} · convert ${target.total} ${NAMES[target.nation]} Foederati for ${target.total} Resources. Mark ${pieces} ${faction === 'd' ? 'red' : 'blue'} for ${NAMES[faction]}. Keep their Plunder.`
 }
 
 function civitatesTrade(state,roll,{oneSpace = false} = {}) {
@@ -8370,8 +8470,9 @@ function duxTrain(state, roll, {oneSpace = false, allowedFeat = true, blueConsen
   const placements = []
   const notes = []
   let feat = null
+  let invitation
   if (allowedFeat) {
-    const invitation = botInvite(state,'d',roll,blueConsent)
+    invitation = botInvite(state,'d',roll,blueConsent)
     if (invitation) {
       feat = 'Invite'
       notes.push(invitation)
@@ -8426,7 +8527,8 @@ function duxTrain(state, roll, {oneSpace = false, allowedFeat = true, blueConsen
       }
     }
   }
-  return { feat, placements, notes }
+  const steps = invitation ? inviteSteps([invitation,...placements,...notes.slice(1)],invitation) : undefined
+  return { feat, placements, notes, steps }
 }
 function canTrain(state,oneSpace = false,blueConsent = false) {
   return availability(state).cav >= 2 && REGIONS.some(({name}) => cavalryTrainCapacity(state,name) >= 2 && duxFunds(state,blueConsent) >= 3) ||
@@ -8507,6 +8609,7 @@ function raidAllowed(state,name,route,faction,big,mode) {
   return prosperity >= 2 || Boolean(control(state,name) && control(state,name) !== faction)
 }
 function ransomPayers(state,name) {
+  if (BY_NAME[name].terrain === 'City') return []
   const space = state.land[name]
   const choices = []
   if (hasStronghold(space,['c']) && (state.tracks.blue || state.tracks.wealth)) choices.push({owner:'c',track:state.tracks.blue ? 'blue' : 'wealth'})
@@ -9262,7 +9365,7 @@ function proposeBot(state, scripted = [], choices = {}, grantRoll = null) {
   const rule = {s:'8.5',x:'8.6',c:'8.7',d:'8.8'}[faction]
   const priorityEvent = {s:'8.5.2',x:'8.6.2',c:'8.7.2',d:'8.8.2'}[faction]
   const optionalEvent = {s:'8.5.5',x:'8.6.6',c:'8.7.5',d:'8.8.5'}[faction]
-  const explain = (plan,section,detail) => ({...plan,decision:{rule:'§'+section,detail}})
+  const explain = (plan,section,detail,steps) => ({...plan,decision:{rule:'§'+section,detail},...(steps ? {steps} : {})})
   const guide = (title, instructions, extra = {}) => ({ mode:'guide', faction, title, instructions, dice, rng:draft.rng, ...extra })
   const actionSlot = option => option === 'command' && allowance.oneSpace ? 'limited' : option === 'feat' && allowance.oneSpace ? 'limitedFeat' : option
   const auto = (option, title, detail, proposed = draft, overrides = {}) => {
@@ -9317,8 +9420,11 @@ function proposeBot(state, scripted = [], choices = {}, grantRoll = null) {
     if (intercept?.battleInstead) {
       const battle = tryPolicyBattle(intercept.requests)
       if (battle) return battle
-    } else if (intercept) return explain(battlePlan(`Intercept${intercept.feat ? ' + '+intercept.feat : ''}`,intercept.requests,intercept.notes.join('. '),intercept.feat,intercept.state),
-      '8.8.1','The Raiders that Dux can engage in Friendly Control exceed the 2D6 roll.')
+    } else if (intercept) {
+      const plan = battlePlan(`Intercept${intercept.feat ? ' + '+intercept.feat : ''}`,intercept.requests,intercept.notes.join('. '),intercept.feat,intercept.state)
+      if (intercept.invite) plan.inviteBeforeIntercept = intercept.invite
+      return explain(plan,'8.8.1','The Raiders that Dux can engage in Friendly Control exceed the 2D6 roll.',inviteSteps(intercept.notes,intercept.invite))
+    }
   }
   if (['x','s'].includes(faction)) {
     const raider = faction+'r'
@@ -9351,7 +9457,7 @@ function proposeBot(state, scripted = [], choices = {}, grantRoll = null) {
     if (roll(6,'Civitates March decision') <= 2 && state.tracks.blue > 10) {
       const marching = planBritonMarch(draft,'c',roll,allowance)
       if (marching) return explain(auto(marching.feat ? 'feat' : 'command',marching.title,marching.desc,marching.state),
-        '8.7.3','The D6 roll is 1 or 2, blue Resources exceed 10, and troops can move.')
+        '8.7.3','The D6 roll is 1 or 2, blue Resources exceed 10, and troops can move.',marching.steps)
     }
     const pool = availability(state)
     const availableTroops = pool.mil+pool.com
@@ -9366,13 +9472,14 @@ function proposeBot(state, scripted = [], choices = {}, grantRoll = null) {
     if (!notes.length) notes.push(...civitatesTrade(draft,roll,allowance))
     if (!notes.length) return explain(auto('pass','Pass','Neither Muster nor Trade met its printed requirements.'),'8.7.6','Trade has no eligible Town or restoration to add.')
     let feat = null
+    let invitation
     if (allowance.allowedFeat) {
       const rule = civitatesRule(draft,roll)
       if (rule.length) {
         feat = 'Rule'
         notes.push(...rule)
       } else {
-        const invitation = botInvite(draft,'c',roll)
+        invitation = botInvite(draft,'c',roll)
         if (invitation) {
           feat = 'Invite'
           notes.push(invitation)
@@ -9380,6 +9487,7 @@ function proposeBot(state, scripted = [], choices = {}, grantRoll = null) {
       }
     }
     const plan = auto(feat ? 'feat' : 'command',`${command}${feat ? ' + '+feat : ''}`,notes.join('. '))
+    if (invitation) plan.steps = inviteSteps(notes,invitation)
     if (command === 'Trade') return explain(plan,'8.7.6','The preceding Battle, Event, March and Muster checks yielded no action. Trade can collect Resources or restore Prosperity.')
     return explain(plan,'8.7.4',availableTroops > musterRoll ? `${availableTroops} Available Troops exceed the 2D6 total of ${musterRoll}.` : 'Muster can add Briton Control.')
   }
@@ -9393,7 +9501,7 @@ function proposeBot(state, scripted = [], choices = {}, grantRoll = null) {
         ...(training.notes || []),training.guided,
       ],{suggested:'feat',command:'Train'}),'8.8.4','Dux can afford to place at least two Cavalry.')
       return explain(auto(training.feat ? 'feat' : 'command',`Train${training.feat ? ' + '+training.feat : ''}`,[...training.placements,...training.notes].join(' ')),
-        '8.8.4','Dux can afford to place at least two Cavalry.')
+        '8.8.4','Dux can afford to place at least two Cavalry.',training.steps)
     }
     if (eventAllowed && roll(6,'Dux Event choice') <= 4 && !currentShield) {
       const result = resolveEvent()
@@ -9401,7 +9509,7 @@ function proposeBot(state, scripted = [], choices = {}, grantRoll = null) {
     }
     const march = planBritonMarch(draft,'d',roll,allowance)
     if (march) return explain(auto(march.feat ? 'feat' : 'command',march.title,march.desc,march.state),
-      '8.8.6','A priority destination can be reached within the D4 origin and destination limits.')
+      '8.8.6','A priority destination can be reached within the D4 origin and destination limits.',march.steps)
     return explain(auto('pass','Pass','The verified checks yielded no available Command or Event.'),'8.8.6','No affordable March from an eligible origin met the priorities.')
   }
 
@@ -9466,7 +9574,7 @@ function replayAction(state,job,answers=[]) {
   const after = clone(job.origin ?? state)
   const germanus = job.option === 'event' && (job.id ?? state.current) === 23
   const eventStep = text => germanus ? {heading:'Reinforce',lines:text.split('\n')} : text
-  const data = job.descriptionText ? [eventStep(job.descriptionText)] : []
+  const data = job.steps ? [...job.steps] : job.descriptionText ? [eventStep(job.descriptionText)] : []
   const battles = []
   const dice = [...(job.dice || [])]
   const roll = makeRoller(after,dice)
@@ -9554,6 +9662,8 @@ function replayAction(state,job,answers=[]) {
   }
   try {
     if (job.requests) {
+      if (job.inviteBeforeIntercept) reply({stage:'Invite',title:'Place the Foederati before Intercept',detail:job.inviteBeforeIntercept,
+        confirmLabel:'Continue to Intercept',options:[{value:'ready',label:'Ready'}],defaultValue:'ready'})
       for (const config of job.requests) fight(config)
     } else if (job.option === 'event' && job.operation.grant) {
       const grant = grantOperation(after,job.id,job.faction,job.side,job.operation.input,job.operation.restriction)
@@ -9585,7 +9695,7 @@ function replayAction(state,job,answers=[]) {
       const note = runMilitary(after,job.operation,roll,fight,reply)
       if (note) data.push(note)
     } else {
-      data.push(runCommand(after,job.operation,roll))
+      data.push(runCommand(after,job.operation,roll,reply))
     }
     if (afterRaid?.type === 'swift-return') {
       const {faction,name} = afterRaid
@@ -9635,6 +9745,14 @@ function rewind(session, direction) {
   return true
 }
 const serialize = session => JSON.stringify({ app:'pendragon-solo', schema:SCHEMA, version:VERSION, session })
+function needsNewChoices(version,game,job) {
+  if (version === VERSION) return false
+  if (version !== '1.0.1') return true
+  if (job.requests) return job.kind === 'action' && /Invite|Ransom/.test(job.description || '')
+  const operation = job.operation
+  if (operation?.feat === 'Settle' || operation?.input?.grantFeat === 'Settle') return true
+  return (job.origin ?? game).markers[68]?.side === 'shaded' && (operation?.grant || operation?.command === 'Raid' && operation.faction === 's')
+}
 function parseSave(text) {
   const data = JSON.parse(text)
   ensure(data?.app === 'pendragon-solo' && data.schema === SCHEMA, 'Choose a Pendragon companion JSON save from this version.')
@@ -9663,8 +9781,11 @@ function parseSave(text) {
       if (job.requests) ensure(Array.isArray(job.requests) && job.requests.length < 70 && job.requests.every(request =>
         Object.hasOwn(BY_NAME,request.name) && FACTIONS.includes(request.attacker) && FACTIONS.includes(request.defender)),
       'Invalid pending Battle spaces.')
+      if (job.steps !== undefined) ensure(Array.isArray(job.steps) && job.steps.every(step => typeof step === 'string' ||
+        step?.heading === 'Invite' && Array.isArray(step.lines) && step.lines.every(line => typeof line === 'string')),'Invalid action summary.')
+      if (job.inviteBeforeIntercept !== undefined) ensure(typeof job.inviteBeforeIntercept === 'string','Invalid Invite instructions.')
 
-      if (data.version !== VERSION) {
+      if (needsNewChoices(data.version,candidate.game,job)) {
         // The updated rules can change the sequence of tactical choices.
         // Replan prepared bot actions and retain human command inputs.
         if (job.kind === 'action' && job.requests) delete work.input.battle
@@ -10078,6 +10199,7 @@ function poolPanel(game) {
   const free = availability(game)
   return panel('Available forces',`<div class="table-wrap"><table><tbody>${Object.entries(free).map(([key,value]) => `<tr><td>${PIECES[key]}</td><td>${value}</td></tr>`).join('')}
   ${Object.entries(POOLS).map(([key,label]) => `<tr><td>${label}</td><td>${game.pools[key]}</td></tr>`).join('')}
+  ${game.markers[68]?.side === 'shaded' || game.tracks.niall ? `<tr><td>${button('Raiders in Niall’s box','edit-niall','link')}</td><td>${game.tracks.niall}</td></tr>` : ''}
   <tr><td>Off-board gold</td><td>${goldAvailable(game)}</td></tr></tbody></table></div>${button('Correct tabletop state','edit-tracks','ghost')}`)
 }
 function journalEntries(game) {
@@ -10155,6 +10277,8 @@ const epochNotes = {
   'Recovery & Reset':'§6.7. Trim excess Prosperity before restoring it. Clear Momentum and reset Eligibility before returning to the postponed Event.',
 }
 const eventNotes = {
+  '22/unshaded':'§§8.3.1–3. Two Comitates can go in any eligible Briton-controlled space. If the placements have equal effect, Non-players select randomly. With more than six spaces, roll the Random Spaces Table column (D4) and row (D6), then follow its arrows to the first eligible space.',
+  '68/shaded':'Playbook p.57. Choose how many Scotti Raiders to add from Niall’s box after the regular landing roll and any reductions, before Plunder or combat. Raiders put in the box earlier in this Raid can be used immediately.',
   '7/unshaded':'Playbook p.43. Cavalry can withdraw after Charge into a Fort or Town. An allied owner still decides admission.',
   '10/unshaded':'§6.1. Skip this Annona phase while its Momentum is active.',
   '16/shaded':'Playbook p.45. Militia cannot cooperate with Dux pieces. When both are present, the lead faction or a defending Dux Fort determines who sits out.',
@@ -10247,8 +10371,9 @@ const workBoard = () => session.work?.draft || state()
 
 function diceList(dice,fold = false) {
   if (!dice.length) return ''
-  const list = `<ul class="guide-list small">${dice.map(d => `<li>${clean(d.label)} · D${d.sides} = ${d.value}</li>`).join('')}</ul>`
-  return fold ? `<details><summary>${dice.length} recorded die ${dice.length === 1 ? 'roll' : 'rolls'}</summary>${list}</details>` : list
+  const list = `<ul class="guide-list small">${dice.map(d => `<li>${clean(d.label)} · D${d.sides} = ${d.value}${d.spaceChoice ? '<br>'+clean(d.spaceChoice) : ''}</li>`).join('')}</ul>`
+  const shortSelection = dice.length <= 3 && dice.some(die => die.spaceChoice)
+  return fold ? `<details${shortSelection ? ' open' : ''}><summary>${dice.length} recorded die ${dice.length === 1 ? 'roll' : 'rolls'}</summary>${list}</details>` : list
 }
 function diffList(before,after,sequenceExplained = false) {
   const {changes,tracks} = boardDiff(before,after)
@@ -10393,8 +10518,8 @@ function bindEditorDraft(form,strict) {
     const target = draft.land[name]
     const region = BY_NAME[name]
     const city = region.terrain === 'City'
-    for (const [name,min,max] of [['pop',0,printedPopulation(draft,name)+(city ? 0 : 1)],['lower',0,city ? region.printed*2 : region.printed+1],...(!city ? [['upper',0,region.printed+1]] : [])]) {
-      if (strict) ensure(valid(name,min,max),'Check the Population and Prosperity fields.')
+    for (const [fieldKey,min,max] of [['pop',0,printedPopulation(draft,name)+(city ? 0 : 1)],['lower',0,city ? region.printed*2 : region.printed+1],...(!city ? [['upper',0,region.printed+1]] : [])]) {
+      if (strict) ensure(valid(fieldKey,min,max),'Check the Population and Prosperity fields.')
     }
     if (valid('pop',0,printedPopulation(draft,name)+(city ? 0 : 1))) target.pop = read('pop')
     if (valid('lower',0,city ? region.printed*2 : region.printed+1)) target.pros[0] = read('lower')
@@ -10504,6 +10629,14 @@ function repeatCount(spec,key,input) {
 }
 function operationRowFields(spec,prefix,input) {
   const mode = input[prefix+'mode'] || spec.rows.find(item => item.key === 'mode')?.default
+  if (spec.rowFields) {
+    const rows = spec.rowFields(input[prefix+'space'],input[prefix+'route'])
+    for (const key of ['route','via']) {
+      const value = input[prefix+key]
+      if (value && !rows.find(field => field.key === key)?.options.some(([id]) => id === value)) delete input[prefix+key]
+    }
+    return rows
+  }
   return spec.rows.filter(item => !item.mode || item.mode === mode)
 }
 function repeatedFields(spec,key,input,title) {
@@ -10568,7 +10701,19 @@ function targetMap(name) {
   const spec = rows && operationRowFields(rows,match[1]+match[2]+'-',input).find(field => field.key === match[3])
   const targets = new Set(spec?.options.map(([key]) => key).filter(key => Object.hasOwn(BY_NAME,key)))
   ensure(targets.size,'No spaces are available for this target.')
-  modal(clean(spec.label),renderMap(workBoard(),targets),button('Back to action','action-back','ghost'),'target-map',{name,targets})
+  const scrollTop = dialog.scrollTop
+  modal(clean(spec.label),renderMap(workBoard(),targets),button('Back to action','map-back','ghost'),'target-map',{name,targets,scrollTop})
+  dialog.scrollTop = 0
+}
+function returnFromTargetMap(value) {
+  const {name,targets,scrollTop} = dialogData
+  if (value !== undefined) {
+    ensure(targets.has(value),'Choose an available space.')
+    changeWork('action',name,value)
+  }
+  actionDialog()
+  dialog.querySelector(`[name="${CSS.escape(name)}"]`)?.focus({preventScroll:true})
+  dialog.scrollTop = scrollTop
 }
 function actionDialog(choice = null, guidance = null) {
   const game = state()
@@ -10778,13 +10923,15 @@ function resumeBattle() {
   const {prompt} = result
   const supply = prompt.supply
   const values = record.countDraft?.values ?? counts?.map(() => 0)
-  const raidChoice = prompt.stage.includes('Raid') || prompt.stage === 'Conspiratio Barbarica'
+  const actionChoice = !prompt.context && (prompt.stage.includes('Raid') || ['Conspiratio Barbarica','Niall’s box','Settle','Invite'].includes(prompt.stage))
   const choiceFields = counts ? `<div class="fields">${counts.map(({label,max},index) => {
     const choices = Array.from({length:max+1},(_,n) => [n,!supply && n === max ? `All (${max})` : String(n)])
     return field(clean(label),`<select name="piece-count">${selectOptions(choices,values[index])}</select>`)
-  }).join('')}</div>` : field('Tactical choice',`<select name="answer">${selectOptions(prompt.options.map(option => [option.value,option.label]),prompt.defaultValue)}</select>`)
-  const continueLabel = supply ? 'Confirm Raider placement' : counts ? 'Confirm Omens selection' : raidChoice ? 'Continue action' : 'Continue Battle'
+  }).join('')}</div>` : prompt.confirmLabel ? `<input type="hidden" name="answer" value="${clean(prompt.defaultValue)}">` :
+    field(actionChoice ? 'Your choice' : 'Tactical choice',`<select name="answer">${selectOptions(prompt.options.map(option => [option.value,option.label]),prompt.defaultValue)}</select>`)
+  const continueLabel = prompt.confirmLabel || (supply ? 'Confirm Raider placement' : counts ? 'Confirm Omens selection' : actionChoice ? 'Continue action' : 'Continue Battle')
   modal(clean(prompt.stage),`<p class="muted">${clean(prompt.name)}</p><h3>${clean(prompt.title)}</h3>
+    ${prompt.detail ? `<p class="callout">${clean(prompt.detail)}</p>` : ''}
     ${prompt.raid ? `<div class="callout small"><p>${prompt.raid.landed} Raiders landed · ${prompt.raid.plunder} Plunder collected.</p>
       <p class="muted">Only these newly landed Raiders take part in this Battle.</p></div>` : ''}
     ${battlePosition(prompt.context)}
@@ -10795,10 +10942,10 @@ function resumeBattle() {
       ${choiceFields}
       <button class="btn primary" type="submit" ${supply && reusedRaiderCount(values) > supply.shortfall ? 'disabled' : ''}>${continueLabel} ${icon('arrow')}</button>
     </form>
-    ${prompt.progress.length ? ruleNotes(prompt.progress,raidChoice ? 'Action so far' : 'Battle so far') : ''}
+    ${prompt.progress.length && !prompt.confirmLabel ? ruleNotes(prompt.progress,actionChoice ? 'Action so far' : 'Battle so far') : ''}
     ${prompt.context ? ruleNotes([commandNotes.Battle]) : ''}
     ${supply ? '' : diceList(result.dice,true)}`,
-    (answers.length ? button('Previous choice','battle-back','ghost') : '')+button(raidChoice ? 'Close action' : 'Close Battle','close','ghost'),
+    (answers.length ? button('Previous choice','battle-back','ghost') : '')+button(actionChoice ? 'Close action' : 'Close Battle','close','ghost'),
     'battle',{countIndex:counts ? prompt.index : null,supply})
 }
 function previousTacticalChoice() {
@@ -10843,7 +10990,8 @@ function bot(choices = {}) {
   } else if (proposal.mode === 'battle') {
     startBattleJob({kind:'action',label:NAMES[faction]+' · '+proposal.title,description:proposal.title,
       option:proposal.option,faction,dice:proposal.dice,origin:proposal.base,requests:proposal.requests,afterRaid:proposal.afterRaid,
-      overrides:proposal.overrides,descriptionText:proposal.description,decision:proposal.decision})
+      overrides:proposal.overrides,descriptionText:proposal.description,decision:proposal.decision,
+      steps:proposal.steps,inviteBeforeIntercept:proposal.inviteBeforeIntercept})
   } else if (proposal.mode === 'player-event') {
     actionDialog('event',proposal)
   } else {
@@ -11191,14 +11339,8 @@ function handleAction(action,value) {
     }
     case 'action-back': actionDialog(); return
     case 'target-map': targetMap(value); return
-    case 'target-pick': {
-      ensure(dialogView === 'target-map' && dialogData.targets.has(value),'Choose an available space.')
-      const {name} = dialogData
-      changeWork('action',name,value)
-      actionDialog()
-      dialog.querySelector(`[name="${CSS.escape(name)}"]`)?.focus({preventScroll:true})
-      return
-    }
+    case 'map-back': returnFromTargetMap(); return
+    case 'target-pick': returnFromTargetMap(value); return
     case 'event-battle': eventBattleDialog(); return
     case 'battle-back': previousTacticalChoice(); return
     case 'battle-demo': openBattleDemo(); return
@@ -11225,10 +11367,15 @@ function handleAction(action,value) {
     }
     case 'mapmode': mapMode = mapMode === 'map' ? 'list' : 'map'; render(); return
     case 'files': files(); return
-    case 'close': dismiss(); return
+    case 'close': if (dialogView === 'target-map') returnFromTargetMap(); else dismiss(); return
     case 'region': showRegion(value); return
     case 'edit-region': if (session.work?.kind === 'action' || session.work?.kind === 'epoch') { message('Finish or discard the current tabletop draft first.'); return } openEditor('region',value,'correction'); return
-    case 'edit-tracks': if (session.work?.kind === 'action' || session.work?.kind === 'epoch') { message('Finish or discard the current tabletop draft first.'); return } openEditor('tracks','','correction'); return
+    case 'edit-tracks':
+    case 'edit-niall':
+      if (session.work?.kind === 'action' || session.work?.kind === 'epoch') { message('Finish or discard the current tabletop draft first.'); return }
+      openEditor('tracks','','correction')
+      if (action === 'edit-niall') dialog.querySelector('[name="niall"]')?.focus()
+      return
     case 'draft-tracks': openEditor('tracks'); return
     case 'editor-back': editorBack(); return
     case 'correction-preview': {
@@ -11387,11 +11534,13 @@ document.addEventListener('change',async event => {
         }
       }
       const advanced = target.closest('details')?.open
+      const scrollTop = dialog.scrollTop
       actionDialog()
       if (target.dataset.refresh || advanced) {
         const refocused = dialog.querySelector('[name="'+CSS.escape(target.name)+'"]')
         if (advanced && refocused?.closest('details')) refocused.closest('details').open = true
         refocused?.focus({preventScroll:true})
+        dialog.scrollTop = scrollTop
       }
     }
   } catch (error) { showError(error) }
@@ -11480,7 +11629,8 @@ document.addEventListener('submit',event => {
 })
 dialog.addEventListener('cancel',event => {
   event.preventDefault()
-  dismiss()
+  if (dialogView === 'target-map') returnFromTargetMap()
+  else dismiss()
 })
 window.addEventListener('storage',event => {
   if (event.key === STORAGE_KEY || event.key === null) checkBrowserSave()

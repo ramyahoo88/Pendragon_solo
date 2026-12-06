@@ -14,12 +14,21 @@ export const makeRoller = positionRoller
 export function chooseSpace(names, roll, label) {
   if (!names.length) return null
   if (names.length === 1) return names[0]
+  const landSpaces = names.every(name => Object.hasOwn(BY_NAME,name))
   if (names.length <= 6) {
     let value
-    do { value = roll(names.length <= 4 ? 4 : 6,label) } while (value > names.length)
+    const sides = names.length <= 4 ? 4 : 6
+    do {
+      value = roll(sides,label)
+      if (landSpaces && roll.explainSpace) {
+        const choices = names.map((name,index) => `${index+1} = ${name}`).join(', ')
+        const outcome = value > names.length ? 'outside the candidate list, roll again' : names[value-1]
+        roll.explainSpace(`${choices}. Rolled ${value} → ${outcome}.`)
+      }
+    } while (value > names.length)
     return names[value - 1]
   }
-  if (!names.every(name => Object.hasOwn(BY_NAME,name))) {
+  if (!landSpaces) {
     const bucket = Math.ceil(names.length/6)
     for (;;) {
       const high = chooseSpace(Array.from({length:bucket},(_,index)=>index),roll,label+' · group')
@@ -33,7 +42,15 @@ export function chooseSpace(names, roll, label) {
   const start = column * 6 + row
   for (let i = 0; i < table.length; i++) {
     const space = table[(start + i) % table.length]
-    if (names.includes(space)) return space
+    if (names.includes(space)) {
+      if (roll.explainSpace) {
+        const path = Array.from({length:i+1},(_,step) => table[(start+step)%table.length] || 'blank')
+        const eligible = names.length === REGIONS.length ? 'All '+names.length+' map spaces qualify.' : 'Eligible spaces: '+names.join(', ')+'.'
+        const selection = i ? `Follow ${path.join(' → ')} to the first eligible space.` : `Select ${space} at the starting cell.`
+        roll.explainSpace(`Random Spaces Table · D4 column ${column+1}, D6 row ${row+1}. ${eligible} ${selection}`)
+      }
+      return space
+    }
   }
   throw new Error('The Random Spaces Table has no eligible entry.')
 }
@@ -924,9 +941,10 @@ function planBritonMarch(state,faction,roll,{oneSpace,allowedFeat,blueConsent,fr
   const draft = clone(state)
   const notes = []
   let feat = null
+  let invite
   // §8.8.6 selects destinations after Invite has changed the position.
   if (dux && allowedFeat) {
-    const invite = botInvite(draft,'d',roll,blueConsent)
+    invite = botInvite(draft,'d',roll,blueConsent)
     if (invite) {feat = 'Invite';notes.push(invite)}
   }
   if (canSpend() < fee) return null
@@ -1020,13 +1038,13 @@ function planBritonMarch(state,faction,roll,{oneSpace,allowedFeat,blueConsent,fr
         const ruling = civitatesRule(draft,roll)
         if (ruling.length) {notes.push(...ruling);feat = 'Rule'}
         else {
-          const invite = botInvite(draft,'c',roll)
+          invite = botInvite(draft,'c',roll)
           if (invite) {notes.push(invite);feat = 'Invite'}
         }
       }
     }
   }
-  return {state:draft,title:`March${feat ? ' + '+feat : ''}`,desc:notes.join('. '),feat,arrivals:[...destinationsUsed]}
+  return {state:draft,title:`March${feat ? ' + '+feat : ''}`,desc:notes.join('. '),steps:inviteSteps(notes,invite),feat,arrivals:[...destinationsUsed]}
 }
 function interceptReach(state,origin,target) {
   if (origin === target) return true
@@ -1059,15 +1077,16 @@ function planDuxIntercept(start,roll,{oneSpace,allowedFeat,blueConsent,free=fals
   })))
   let feat = null
   let retaliate = null
+  let invite
   if (allowedFeat) {
     const eligible = choices.filter(({name,defender}) => hasStronghold(draft.land[name],[defender]))
     const name = chooseSpace([...new Set(eligible.map(item => item.name))],roll,'Dux Intercept · Retaliate')
     retaliate = eligible.find(item => item.name === name) ?? null
     if (!retaliate) {
-      const invited = botInvite(draft,'d',roll,blueConsent)
-      if (invited) {
+      invite = botInvite(draft,'d',roll,blueConsent)
+      if (invite) {
         feat = 'Invite'
-        notes.push(invited)
+        notes.push(invite)
       }
     }
   }
@@ -1137,7 +1156,7 @@ function planDuxIntercept(start,roll,{oneSpace,allowedFeat,blueConsent,free=fals
   for (const {name,defender} of battles) notes.push(`${name} · engage ${on(draft.land[name],defender+'r')} ${NAMES[defender]} Raiders`)
   if (engagements <= threshold) return null
   // §8.8.1 sends an eligible Intercept straight to Battle if no Troops move and no Feat applies.
-  return {state:draft,requests:battles,feat,notes,battleInstead:!free && !moved && !feat}
+  return {state:draft,requests:battles,feat,notes,invite,battleInstead:!free && !moved && !feat}
 }
 
 function duxBuild(state,roll,blueConsent = false) {
@@ -1234,6 +1253,9 @@ function civitatesRule(state,roll) {
   return notes
 }
 
+function inviteSteps(notes,invite) {
+  if (invite) return notes.map(note => note === invite ? {heading:'Invite',lines:[invite]} : note)
+}
 function botInvite(state,faction,roll,blueConsent = false) {
   if (isFragmentation(state)) return null
   const nation = roll(6,`${NAMES[faction]} Invite nationality`) <= 3 ? 's' : 'x'
@@ -1250,7 +1272,9 @@ function botInvite(state,faction,roll,blueConsent = false) {
     space.sites[slot] = {piece,employer:faction}
     const number = Math.min(nation === 'x' ? 3 : 2,pool[barband])
     space.units[faction+barband][0] += number
-    return `Invite ${NAMES[nation]} Foederati at ${name}.`
+    const nationality = nation === 'x' ? 'Saxon' : 'Scotti'
+    const color = faction === 'd' ? 'red' : 'blue'
+    return `${name} · place 1 ${nationality} Settlement at ${BY_NAME[name].sites[slot].name} and ${number} ${nationality} Warband${number === 1 ? '' : 's'} in the Region. Mark them as ${color} Foederati for ${NAMES[faction]}.`
   }
   if (!botHasHuman(state,partner)) return null
   const convert = suitable.flatMap(({name}) => ['x','s'].map(nation => {
@@ -1269,6 +1293,8 @@ function botInvite(state,faction,roll,blueConsent = false) {
   const from = state.land[target.name]
   const oldGroup = partner+target.nation+'w'
   const newGroup = faction+target.nation+'w'
+  const warbands = on(from,oldGroup)
+  const sites = BY_NAME[target.name].sites.filter((_,index) => from.sites[index]?.piece === target.nation+'s' && from.sites[index].employer === partner)
   const spend = faction === 'd' ? spendDux : spendCivitates
   spend(state,target.total,blueConsent)
   from.units[newGroup][0] += on(from,oldGroup)
@@ -1277,7 +1303,8 @@ function botInvite(state,faction,roll,blueConsent = false) {
   for (const slot of from.sites) {
     if (slot?.piece === target.nation+'s' && slot.employer === partner) slot.employer = faction
   }
-  return `${target.name} · convert ${target.total} ${NAMES[target.nation]} Foederati for ${target.total} Resources.`
+  const pieces = [warbands ? `${warbands} Warband${warbands === 1 ? '' : 's'}` : '',...sites.map(slot => 'the Settlement at '+slot.name)].filter(Boolean).join(' and ')
+  return `${target.name} · convert ${target.total} ${NAMES[target.nation]} Foederati for ${target.total} Resources. Mark ${pieces} ${faction === 'd' ? 'red' : 'blue'} for ${NAMES[faction]}. Keep their Plunder.`
 }
 
 export function civitatesTrade(state,roll,{oneSpace = false} = {}) {
@@ -1313,8 +1340,9 @@ export function duxTrain(state, roll, {oneSpace = false, allowedFeat = true, blu
   const placements = []
   const notes = []
   let feat = null
+  let invitation
   if (allowedFeat) {
-    const invitation = botInvite(state,'d',roll,blueConsent)
+    invitation = botInvite(state,'d',roll,blueConsent)
     if (invitation) {
       feat = 'Invite'
       notes.push(invitation)
@@ -1369,7 +1397,8 @@ export function duxTrain(state, roll, {oneSpace = false, allowedFeat = true, blu
       }
     }
   }
-  return { feat, placements, notes }
+  const steps = invitation ? inviteSteps([invitation,...placements,...notes.slice(1)],invitation) : undefined
+  return { feat, placements, notes, steps }
 }
 function canTrain(state,oneSpace = false,blueConsent = false) {
   return availability(state).cav >= 2 && REGIONS.some(({name}) => cavalryTrainCapacity(state,name) >= 2 && duxFunds(state,blueConsent) >= 3) ||
@@ -1450,6 +1479,7 @@ function raidAllowed(state,name,route,faction,big,mode) {
   return prosperity >= 2 || Boolean(control(state,name) && control(state,name) !== faction)
 }
 function ransomPayers(state,name) {
+  if (BY_NAME[name].terrain === 'City') return []
   const space = state.land[name]
   const choices = []
   if (hasStronghold(space,['c']) && (state.tracks.blue || state.tracks.wealth)) choices.push({owner:'c',track:state.tracks.blue ? 'blue' : 'wealth'})
@@ -2205,7 +2235,7 @@ export function proposeBot(state, scripted = [], choices = {}, grantRoll = null)
   const rule = {s:'8.5',x:'8.6',c:'8.7',d:'8.8'}[faction]
   const priorityEvent = {s:'8.5.2',x:'8.6.2',c:'8.7.2',d:'8.8.2'}[faction]
   const optionalEvent = {s:'8.5.5',x:'8.6.6',c:'8.7.5',d:'8.8.5'}[faction]
-  const explain = (plan,section,detail) => ({...plan,decision:{rule:'§'+section,detail}})
+  const explain = (plan,section,detail,steps) => ({...plan,decision:{rule:'§'+section,detail},...(steps ? {steps} : {})})
   const guide = (title, instructions, extra = {}) => ({ mode:'guide', faction, title, instructions, dice, rng:draft.rng, ...extra })
   const actionSlot = option => option === 'command' && allowance.oneSpace ? 'limited' : option === 'feat' && allowance.oneSpace ? 'limitedFeat' : option
   const auto = (option, title, detail, proposed = draft, overrides = {}) => {
@@ -2260,8 +2290,11 @@ export function proposeBot(state, scripted = [], choices = {}, grantRoll = null)
     if (intercept?.battleInstead) {
       const battle = tryPolicyBattle(intercept.requests)
       if (battle) return battle
-    } else if (intercept) return explain(battlePlan(`Intercept${intercept.feat ? ' + '+intercept.feat : ''}`,intercept.requests,intercept.notes.join('. '),intercept.feat,intercept.state),
-      '8.8.1','The Raiders that Dux can engage in Friendly Control exceed the 2D6 roll.')
+    } else if (intercept) {
+      const plan = battlePlan(`Intercept${intercept.feat ? ' + '+intercept.feat : ''}`,intercept.requests,intercept.notes.join('. '),intercept.feat,intercept.state)
+      if (intercept.invite) plan.inviteBeforeIntercept = intercept.invite
+      return explain(plan,'8.8.1','The Raiders that Dux can engage in Friendly Control exceed the 2D6 roll.',inviteSteps(intercept.notes,intercept.invite))
+    }
   }
   if (['x','s'].includes(faction)) {
     const raider = faction+'r'
@@ -2294,7 +2327,7 @@ export function proposeBot(state, scripted = [], choices = {}, grantRoll = null)
     if (roll(6,'Civitates March decision') <= 2 && state.tracks.blue > 10) {
       const marching = planBritonMarch(draft,'c',roll,allowance)
       if (marching) return explain(auto(marching.feat ? 'feat' : 'command',marching.title,marching.desc,marching.state),
-        '8.7.3','The D6 roll is 1 or 2, blue Resources exceed 10, and troops can move.')
+        '8.7.3','The D6 roll is 1 or 2, blue Resources exceed 10, and troops can move.',marching.steps)
     }
     const pool = availability(state)
     const availableTroops = pool.mil+pool.com
@@ -2309,13 +2342,14 @@ export function proposeBot(state, scripted = [], choices = {}, grantRoll = null)
     if (!notes.length) notes.push(...civitatesTrade(draft,roll,allowance))
     if (!notes.length) return explain(auto('pass','Pass','Neither Muster nor Trade met its printed requirements.'),'8.7.6','Trade has no eligible Town or restoration to add.')
     let feat = null
+    let invitation
     if (allowance.allowedFeat) {
       const rule = civitatesRule(draft,roll)
       if (rule.length) {
         feat = 'Rule'
         notes.push(...rule)
       } else {
-        const invitation = botInvite(draft,'c',roll)
+        invitation = botInvite(draft,'c',roll)
         if (invitation) {
           feat = 'Invite'
           notes.push(invitation)
@@ -2323,6 +2357,7 @@ export function proposeBot(state, scripted = [], choices = {}, grantRoll = null)
       }
     }
     const plan = auto(feat ? 'feat' : 'command',`${command}${feat ? ' + '+feat : ''}`,notes.join('. '))
+    if (invitation) plan.steps = inviteSteps(notes,invitation)
     if (command === 'Trade') return explain(plan,'8.7.6','The preceding Battle, Event, March and Muster checks yielded no action. Trade can collect Resources or restore Prosperity.')
     return explain(plan,'8.7.4',availableTroops > musterRoll ? `${availableTroops} Available Troops exceed the 2D6 total of ${musterRoll}.` : 'Muster can add Briton Control.')
   }
@@ -2336,7 +2371,7 @@ export function proposeBot(state, scripted = [], choices = {}, grantRoll = null)
         ...(training.notes || []),training.guided,
       ],{suggested:'feat',command:'Train'}),'8.8.4','Dux can afford to place at least two Cavalry.')
       return explain(auto(training.feat ? 'feat' : 'command',`Train${training.feat ? ' + '+training.feat : ''}`,[...training.placements,...training.notes].join(' ')),
-        '8.8.4','Dux can afford to place at least two Cavalry.')
+        '8.8.4','Dux can afford to place at least two Cavalry.',training.steps)
     }
     if (eventAllowed && roll(6,'Dux Event choice') <= 4 && !currentShield) {
       const result = resolveEvent()
@@ -2344,7 +2379,7 @@ export function proposeBot(state, scripted = [], choices = {}, grantRoll = null)
     }
     const march = planBritonMarch(draft,'d',roll,allowance)
     if (march) return explain(auto(march.feat ? 'feat' : 'command',march.title,march.desc,march.state),
-      '8.8.6','A priority destination can be reached within the D4 origin and destination limits.')
+      '8.8.6','A priority destination can be reached within the D4 origin and destination limits.',march.steps)
     return explain(auto('pass','Pass','The verified checks yielded no available Command or Event.'),'8.8.6','No affordable March from an eligible origin met the priorities.')
   }
 

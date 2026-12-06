@@ -14,7 +14,7 @@ export function replayAction(state,job,answers=[]) {
   const after = clone(job.origin ?? state)
   const germanus = job.option === 'event' && (job.id ?? state.current) === 23
   const eventStep = text => germanus ? {heading:'Reinforce',lines:text.split('\n')} : text
-  const data = job.descriptionText ? [eventStep(job.descriptionText)] : []
+  const data = job.steps ? [...job.steps] : job.descriptionText ? [eventStep(job.descriptionText)] : []
   const battles = []
   const dice = [...(job.dice || [])]
   const roll = makeRoller(after,dice)
@@ -102,6 +102,8 @@ export function replayAction(state,job,answers=[]) {
   }
   try {
     if (job.requests) {
+      if (job.inviteBeforeIntercept) reply({stage:'Invite',title:'Place the Foederati before Intercept',detail:job.inviteBeforeIntercept,
+        confirmLabel:'Continue to Intercept',options:[{value:'ready',label:'Ready'}],defaultValue:'ready'})
       for (const config of job.requests) fight(config)
     } else if (job.option === 'event' && job.operation.grant) {
       const grant = grantOperation(after,job.id,job.faction,job.side,job.operation.input,job.operation.restriction)
@@ -133,7 +135,7 @@ export function replayAction(state,job,answers=[]) {
       const note = runMilitary(after,job.operation,roll,fight,reply)
       if (note) data.push(note)
     } else {
-      data.push(runCommand(after,job.operation,roll))
+      data.push(runCommand(after,job.operation,roll,reply))
     }
     if (afterRaid?.type === 'swift-return') {
       const {faction,name} = afterRaid

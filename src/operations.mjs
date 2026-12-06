@@ -5,7 +5,7 @@ import { commandEconomy, commandFeatFields, duxPaymentFields, recycleField, runC
 
 const operationTroops = { d:['cav','dxw','dsw'], c:['mil','com','cxw','csw'], x:['xw'], s:['sw'] }
 const pick = (key,label,options,required = true) => ({key,label,type:'select',options:[['','Choose…'],...options],required})
-const check = (key,label) => ({key,label,type:'check',default:false})
+const check = (key,label,checked = false) => ({key,label,type:'check',default:checked})
 const countField = (key,label,defaultValue = '0') => ({key,label,type:'number',min:0,max:30,default:defaultValue})
 const spaceOption = names => names.map(name => [name,name])
 const selected = value => value === true || ['yes','on','1','true'].includes(value)
@@ -61,6 +61,24 @@ export function raidPaths(state,faction,name,feat) {
     }
   }
   return paths.sort((a,b) => a.minus-b.minus)
+}
+function raidRouteFields(rows,state,faction,feat,name,origin) {
+  if (!name) return rows.filter(field => field.key !== 'via')
+  const paths = raidPaths(state,faction,name,feat)
+  const origins = new Set(paths.map(path => path.key.split('@')[0]))
+  const matching = origins.has(origin) ? paths.filter(path => path.key.split('@')[0] === origin) : paths
+  const via = [...new Set(matching.filter(path => path.deep).map(path => path.key.split('@')[1]))]
+  const required = !matching.some(path => !path.deep)
+  return rows.flatMap(field => {
+    if (field.key === 'route') {
+      if (name === niallBox) return []
+      return [{...field,options:field.options.filter(([key]) => !key || origins.has(key))}]
+    }
+    if (field.key !== 'via') return [field]
+    if (!via.length) return []
+    return [{...field,label:required ? 'Deep Raid via (required)' : 'Deep Raid via',
+      required,options:[['',required ? 'Choose a via space' : 'Direct Raid'],...spaceOption(via)]}]
+  })
 }
 function raidPrice(state,faction,dice,options) {
   if (options.free) return 0
@@ -163,7 +181,7 @@ export function militaryFields(state,faction,command,feat,options,input = {}) {
     const names = (canReinforce ? REGIONS.map(({name}) => name) : battleTargets(state,faction))
       .filter(name => (!options.regionsOnly || BY_NAME[name].terrain !== 'City') && battleEnemies(state,name,faction).some(owner => enemies.includes(owner)))
     const base = [pick('space','Battle space',spaceOption(names)),pick('enemy','Defender',enemies.map(key => [key,NAMES[key]]),false),
-      ...(['Retaliate','Surprise','Ravage','Ransom'].includes(feat) ? [check('tactic','Use '+feat+' here')] : [])]
+      ...(['Retaliate','Surprise','Ravage','Ransom'].includes(feat) ? [check('tactic',feat === 'Ransom' ? 'Ransom here if eligible' : 'Use '+feat+' here',feat === 'Ransom')] : [])]
     const featFields = commandFeatFields(state,faction,command,feat,options)
     const controls = []
     if (timedBattleFeat(feat)) {
@@ -208,16 +226,18 @@ export function militaryFields(state,faction,command,feat,options,input = {}) {
     const routes = Object.entries(SEAS).concat([['land','Local Settlement'],['wall','Caledonia']])
     const fee = faction === 's' && hasSide(state,63,'unshaded') ? 1 : 0
     const rows = [
-      pick('space','Raid target',spaceOption(names).concat(useNiall && !options.regionsOnly ? [[niallBox,'Niall’s box']] : [])),pick('route','Route (blank uses least subtraction)',routes,false),
-      ...(feat === 'Surprise' ? [pick('via','Deep Raid via · optional',spaceOption(REGIONS.map(region => region.name)),false),check('tactic','Use Surprise here')] : []),
-      ...(feat === 'Ravage' || feat === 'Ransom' ? [check('tactic','Use '+feat+' here')] : []),
+      {...pick('space','Raid target',spaceOption(names).concat(useNiall && !options.regionsOnly ? [[niallBox,'Niall’s box']] : [])),refresh:true},
+      {...pick('route','Route (blank uses least subtraction)',routes,false),refresh:feat === 'Surprise'},
+      ...(feat === 'Surprise' ? [pick('via','Deep Raid via',[],false),check('tactic','Use Surprise here')] : []),
+      ...(feat === 'Ravage' || feat === 'Ransom' ? [check('tactic',feat === 'Ransom' ? 'Ransom here if eligible' : 'Use Ravage here',feat === 'Ransom')] : []),
       ...(options.free ? [] : [{key:'dice',label:'Raid dice',type:'select',options:[['full',faction === 'x' ? '3D4 · 2 Renown' : `2D4 · ${1+fee} Renown`],['one',faction === 'x' ? '1D4 · 1 Renown' : `1D4 · ${fee ? '1 Renown' : 'free'}`]],default:'full'}]),
-      ...(useNiall ? [countField('niall','Raiders from Niall’s box')] : []),
     ]
     const supply = humanHas(state,faction) ?
       ` ${availability(state)[faction+'r']} Raiders Available. If a roll exceeds supply, you can reuse your own Raiders after the roll.` : ''
+    const boxHelp = useNiall ? ` Niall’s box holds ${state.tracks.niall} Raiders. Choose how many to add after each target rolls.${options.regionsOnly ? '' : ' To use Raiders raised this Raid, list the box before the target you want to reinforce.'}` : ''
     return {minRows:1,maxRows:options.limited ? 1 : options.spaceLimit ?? (faction === 'x' ? 3 : 4),rows,controls:[],
-      help:`Choose the targets in resolution order. ${options.diceOverride ? `Each target rolls ${options.diceOverride}D4. ` : ''}The app rolls landings and applies all Raid modifiers. After each landing and Plunder, choose whether to Battle and whom to fight.${supply}`}
+      rowFields:(name,origin) => raidRouteFields(rows,state,faction,feat,name,origin),
+      help:`Choose the targets in resolution order. ${options.diceOverride ? `Each target rolls ${options.diceOverride}D4. ` : ''}After each landing and Plunder, choose whether to Battle and whom to fight.${boxHelp}${supply}`}
   }
   return null
 }
@@ -321,7 +341,8 @@ export function runMilitary(state,spec,roll,fight,reply) {
     const key = row.route && row.via ? row.route+'@'+row.via : row.route
     const routes = optionsHere.filter(route => row.via ? route.deep && route.key.endsWith('@'+row.via) : !route.deep)
     const route = key ? routes.find(route => route.key === key) : routes[0]
-    ensure(route,'Choose a legal Raid route to '+row.space+'.')
+    ensure(route,!row.via && optionsHere.some(path => path.deep) && !routes.length ?
+      'Choose a via space for the Deep Raid into '+row.space+'.' : 'Choose a legal Raid route to '+row.space+'.')
     const dice = options.diceOverride ?? (!options.free && row.dice === 'one' ? 1 : faction === 's' ? 2 : 3)
     return {...row,route,dice,cost:raidPrice(state,faction,dice,options)}
   })
@@ -342,9 +363,19 @@ export function runMilitary(state,spec,roll,fight,reply) {
       notes.push(`${normal} Raiders enter Niall’s box.`)
       continue
     }
-    const extra = Number(row.niall || 0)
-    ensure(inRange(extra,0,faction === 's' && hasSide(state,68,'shaded') ? state.tracks.niall : 0),'The requested Raiders are unavailable in Niall’s box.')
+    const inBox = faction === 's' && hasSide(state,68,'shaded') ? state.tracks.niall : 0
+    let extra = !inBox && humanHas(state,faction) && reply ? 0 : Number(row.niall || 0)
+    if (humanHas(state,faction) && reply && inBox) {
+      const options = Array.from({length:inBox+1},(_,n) => ({value:String(n),label:n ? `Add ${n} · ${normal+n} Raiders land` : 'Keep all in the box'}))
+      const answer = reply({stage:'Niall’s box',name,title:'Add Raiders to '+name+' before Plunder?',
+        detail:`Raid roll ${values.join(' + ')}. After modifiers and available supply, ${normal} regular Raiders land. Niall’s box holds ${inBox}.`,
+        options,defaultValue:String(inRange(extra,0,inBox) ? extra : 0),progress:[...notes]})
+      ensure(options.some(option => option.value === answer),'Choose an available number of Raiders.')
+      extra = Number(answer)
+    }
+    ensure(inRange(extra,0,inBox),'The requested Raiders are unavailable in Niall’s box.')
     changeTrack(state,'niall',-extra)
+    if (extra) notes.push(`${name}: add ${extra} from Niall’s box. ${state.tracks.niall} remain in the box.`)
     const arrive = normal+extra
     const land = state.land[name]
     const oldControl = control(state,name)

@@ -1,8 +1,9 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
+import { VERSION } from '../src/data.mjs'
 
 const read = path => readFile(new URL(path,import.meta.url),'utf8')
-const config = JSON.parse(await read('./deployment.json'))
+const config = {...JSON.parse(await read('./deployment.json')),version:VERSION}
 const html = await read('../dist/index.html')
 const template = await read('./worker.template.mjs')
 const worker = template.replace('__CONFIG_JSON__',() => JSON.stringify(config))

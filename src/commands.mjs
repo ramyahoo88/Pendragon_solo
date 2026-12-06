@@ -224,7 +224,7 @@ export function commandFeatFields(state,faction,command,feat,options={}) {
     case 'Rule':
       return rowSet([spaceField(),choose('mode','Rule',[['wealth','Convert Resources to Wealth'],['prestige','Reduce Dux Prestige'],['population','Settle a Refugee']],'wealth',true)],1,3,'Choose a mode in each of up to three spaces with Briton Control. Civitates Plunder there is converted to Wealth first.')
     case 'Settle':
-      return rowSet([spaceField(),choose('mode','After any Raider rolls',[['none','Raider rolls only'],['recruit','Pay 3 Renown to recruit'],['settlement','Found a Settlement'],...(faction === 'x' ? [['population','Add Population'],['both','Found a Settlement and add Population']] : [])],'none',true),siteField('site','Settlement site'),qty('bands','Warbands to recruit (blank = maximum)',25,0,''),line('raiders','Returning Raiders for this space','Blank = automatic; e.g. Dobunni=2, Parisi')],1,settleSpaceLimit(state,faction),'Settle where your pieces outnumber everyone else. For Thanet, count each Raider once. Use comma-separated origins, optionally with =count when splitting an origin.')
+      return rowSet([spaceField(),...(command === 'Return' ? [line('raiders','Returning Raiders for this space','Blank = automatic; e.g. Dobunni=2, Parisi')] : [])],1,settleSpaceLimit(state,faction),'Select where your pieces outnumber all others. After returning Raiders roll, choose whether to recruit or exchange Warbands.'+(settleSpaceLimit(state,faction) > 1 && command === 'Return' ? ' To split an origin between Settle spaces, enter the Raider count for each.' : ''))
     case 'Entreat':
       return rowSet([spaceField('Hills Region',spaces(name => BY_NAME[name].terrain === 'Hills')),box('settlement','Replace a Hillfort with a Settlement'),siteField('site','Hillfort site'),qty('bands','Militia to replace',2)],1,1,'Pay 4 Renown to replace pieces in a Hills Region with a Scotti Warband. Pieces without an available replacement stay in place.')
     default:
@@ -755,7 +755,37 @@ function returningConnections(state,rows,faction) {
   return new Map(rows.map(({space}) => [space,on(state.land[space],faction+'r')]).filter(([,count]) => count > 0))
 }
 
-function settleFeat(state,rows,{faction,spend,returning,recycle},roll,journal) {
+function settleFollowUp(state,name,faction,recruitLimit,free,rolls,placed,journal,reply) {
+  const space = state.land[name]
+  const bands = on(space,faction+'w')
+  const choices = []
+  if (rolls.length) choices.push({value:'none',mode:'none',label:'Finish with these Warbands'})
+  if (free || state.tracks[faction] >= 3) {
+    for (let n=1;n<=recruitLimit;n++) {
+      choices.push({value:'recruit:'+n,mode:'recruit',bands:n,
+        label:`${free ? 'Recruit' : 'Pay 3 Renown for'} ${n} Warband${n === 1 ? '' : 's'}`})
+    }
+  }
+  const canGrow = faction === 'x' && !isCity(name) && space.pop < printedPopulation(state,name)+1 && bands >= 3
+  if (canGrow) choices.push({value:'population',mode:'population',label:'Exchange 3 Warbands for +1 Population'})
+  if (bands >= 2 && availability(state)[faction+'s'] > 0) {
+    for (const [site,slot] of BY_NAME[name].sites.entries()) {
+      if (space.sites[site]) continue
+      choices.push({value:'settlement:'+site,mode:'settlement',site,label:'Exchange 2 Warbands for a Settlement at '+slot.name})
+      if (canGrow && bands >= 5) choices.push({value:'both:'+site,mode:'both',site,
+        label:'Exchange 5 Warbands for +1 Population and a Settlement at '+slot.name})
+    }
+  }
+  ensure(choices.length,`No Settle option is available in ${name}. Choose another Settle space.`)
+  const conversion = rolls.length ? `Raider rolls: ${rolls.join(', ')}. ${placed} new Warband${placed === 1 ? '' : 's'}. ` : ''
+  const answer = reply({stage:'Settle',name,title:'How will you Settle in '+name+'?',
+    detail:conversion+`You have ${bands} Warbands here and ${state.tracks[faction]} Renown.`,
+    options:choices.map(({value,label}) => ({value,label})),defaultValue:choices[0].value,progress:[...journal]})
+  const chosen = choices.find(choice => choice.value === answer)
+  ensure(chosen,'Choose an available Settle option.')
+  return chosen
+}
+function settleFeat(state,rows,{faction,spend,returning,recycle,options,reply},roll,journal) {
   const nationBand = faction+'w'
   const nationSite = faction+'s'
   const contexts = rows.map(row => {
@@ -800,31 +830,34 @@ function settleFeat(state,rows,{faction,spend,returning,recycle},roll,journal) {
     const name = row.space
     const space = state.land[name]
     const claims = reservations.get(name)
-    let matches = 0
+    const rolls = []
     for (const [origin,count] of claims) {
       ensure(typeof roll === 'function','Settle requires a six-sided die roller.')
-      for (let n=0;n<count;n++) if (roll(6,`Settle ${name} from ${origin}`) >= (faction === 'x' ? 4 : 5)) matches++
+      for (let n=0;n<count;n++) rolls.push(roll(6,`Settle ${name} from ${origin}`))
     }
+    const matches = rolls.filter(value => value >= (faction === 'x' ? 4 : 5)).length
     const supply = availability(state)[nationBand]+sum(recycle.filter(entry => entry.group === nationBand).map(entry => entry.rest))
     const rolled = Math.min(supply,matches)
     placeFromStock(state,name,nationBand,rolled,recycle,journal)
-    const mode = row.mode || 'none'
+    const settlements = nativeSettlement(space,faction)
+    const recruitLimit = settlements ? Math.min(settlements+(wasControlled ? space.pop : 0),
+      availability(state)[nationBand]+sum(recycle.filter(entry => entry.group === nationBand).map(entry => entry.rest))) : 0
+    const choice = reply && isHumanFaction(state,faction)
+      ? settleFollowUp(state,name,faction,recruitLimit,options.free,rolls,rolled,journal,reply) : row
+    const mode = choice.mode || 'none'
     ensure(['none','recruit','settlement','population','both'].includes(mode) && (faction === 'x' || !['population','both'].includes(mode)),'Choose a valid Settle operation.')
     ensure(mode !== 'none' || claims.size > 0,`Raider rolls for ${name} require Returning Raiders there or adjacent.`)
     if (claims.size) journal.push(`${name} +${rolled} Warbands from Raider rolls`)
     if (mode === 'recruit') {
-      const settlements = nativeSettlement(space,faction)
-      const legalMax = settlements+(wasControlled ? space.pop : 0)
-      const max = Math.min(legalMax,availability(state)[nationBand]+sum(recycle.filter(entry => entry.group === nationBand).map(entry => entry.rest)))
-      const requested = row.bands === '' || row.bands == null ? max : int(row.bands,'Warbands',25)
-      ensure(settlements && requested > 0 && requested <= max,`Check the native Settlements, starting Control and Available Warbands at ${name}.`)
+      const requested = choice.bands === '' || choice.bands == null ? recruitLimit : int(choice.bands,'Warbands',25)
+      ensure(requested > 0 && requested <= recruitLimit,`Check the native Settlements, starting Control and Available Warbands at ${name}.`)
       spend(3)
       placeFromStock(state,name,nationBand,requested,recycle,journal)
       journal.push(`${name} +${requested} recruited Warbands`)
     }
     if (mode === 'settlement' || mode === 'both') {
       ensure(on(space,nationBand) >= 2 && availability(state)[nationSite] > 0,`Settling ${name} requires two Warbands and an Available Settlement.`)
-      const index = findSite(name,space,row.site,(site,occupant) => !occupant,'a vacant Stronghold Site')
+      const index = findSite(name,space,choice.site,(site,occupant) => !occupant,'a vacant Stronghold Site')
       setPieceAt(state,name,index,nationSite)
       countRemoval(space,nationBand,2)
       journal.push(`${name} +1 Settlement`)
@@ -902,7 +935,7 @@ export function runCommandFeat(state,{faction,command,feat,options={},rows=[],in
   return journal.join('. ')
 }
 
-export function runCommand(state,{faction,command,feat,options={},rows=[],featRows=[],input={}},roll) {
+export function runCommand(state,{faction,command,feat,options={},rows=[],featRows=[],input={}},roll,reply) {
   checkCommandContext(state,faction,command,feat,options)
   const fields = commandFields(state,faction,command,feat,options)
   ensure(fields,'This action requires the tabletop procedure or Battle resolver.')
@@ -918,7 +951,7 @@ export function runCommand(state,{faction,command,feat,options={},rows=[],featRo
   const {spend} = commandEconomy(draft,faction,options,input)
   const journal = []
   const returning = command === 'Return' ? returningConnections(draft,rows,faction) : new Map()
-  const context = {faction,spend,input,options,returning,recycle:recycleEntries(input.recycle,faction,command,feat)}
+  const context = {faction,spend,input,options,returning,reply,recycle:recycleEntries(input.recycle,faction,command,feat)}
   const applyFeat = () => {
     if (feat) executeFeat(draft,feat,featRows,context,roll,journal)
   }

@@ -312,7 +312,8 @@ export function selectBotEventInput(state,id,faction,side,pick) {
     case 22: {
       if (faction === 'd' && !dominates(state,'c')) return null
       const quota = eventFields(state,id,faction,side).find(f => f.name === 'comitates')?.max ?? 0
-      const where = choose('space',name => [ownPieces(state,name,'s')+ownPieces(state,name,'x'),state.land[name].pop])
+      // Each legal space receives the same Comitates. Break the tie per §§8.3.2–3.
+      const where = quota ? choose('space',() => []) : null
       return {dominance:faction === 'd' ? 'm':'c',...(where && quota ? {...where,comitates:quota} : {})}
     }
     case 24:
