@@ -360,22 +360,23 @@ export function runMilitary(state,spec,roll,fight,reply) {
     if (name === niallBox) {
       ensure(!Number(row.niall || 0),'Raiders cannot return to Niall’s box as reinforcements.')
       changeTrack(state,'niall',normal)
-      notes.push(`${normal} Raiders enter Niall’s box.`)
+      notes.push(`${normal} ${normal === 1 ? 'Raider enters' : 'Raiders enter'} Niall’s box.`)
       continue
     }
     const inBox = faction === 's' && hasSide(state,68,'shaded') ? state.tracks.niall : 0
     let extra = !inBox && humanHas(state,faction) && reply ? 0 : Number(row.niall || 0)
     if (humanHas(state,faction) && reply && inBox) {
-      const options = Array.from({length:inBox+1},(_,n) => ({value:String(n),label:n ? `Add ${n} · ${normal+n} Raiders land` : 'Keep all in the box'}))
+      const arrival = count => count === 1 ? 'Raider lands' : 'Raiders land'
+      const options = Array.from({length:inBox+1},(_,n) => ({value:String(n),label:n ? `Add ${n} · ${normal+n} ${arrival(normal+n)}` : 'Keep all in the box'}))
       const answer = reply({stage:'Niall’s box',name,title:'Add Raiders to '+name+' before Plunder?',
-        detail:`Raid roll ${values.join(' + ')}. After modifiers and available supply, ${normal} regular Raiders land. Niall’s box holds ${inBox}.`,
+        detail:`Raid roll ${values.join(' + ')}. After modifiers and available supply, ${normal} regular ${arrival(normal)}. Niall’s box holds ${inBox}.`,
         options,defaultValue:String(inRange(extra,0,inBox) ? extra : 0),progress:[...notes]})
       ensure(options.some(option => option.value === answer),'Choose an available number of Raiders.')
       extra = Number(answer)
     }
     ensure(inRange(extra,0,inBox),'The requested Raiders are unavailable in Niall’s box.')
     changeTrack(state,'niall',-extra)
-    if (extra) notes.push(`${name}: add ${extra} from Niall’s box. ${state.tracks.niall} remain in the box.`)
+    if (extra) notes.push(`${name}: add ${extra} from Niall’s box. ${state.tracks.niall} ${state.tracks.niall === 1 ? 'remains' : 'remain'} in the box.`)
     const arrive = normal+extra
     const land = state.land[name]
     const oldControl = control(state,name)

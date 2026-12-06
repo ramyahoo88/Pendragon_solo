@@ -779,7 +779,7 @@ function settleFollowUp(state,name,faction,recruitLimit,free,rolls,placed,journa
   ensure(choices.length,`No Settle option is available in ${name}. Choose another Settle space.`)
   const conversion = rolls.length ? `Raider rolls: ${rolls.join(', ')}. ${placed} new Warband${placed === 1 ? '' : 's'}. ` : ''
   const answer = reply({stage:'Settle',name,title:'How will you Settle in '+name+'?',
-    detail:conversion+`You have ${bands} Warbands here and ${state.tracks[faction]} Renown.`,
+    detail:conversion+`You have ${bands} Warband${bands === 1 ? '' : 's'} here and ${state.tracks[faction]} Renown.`,
     options:choices.map(({value,label}) => ({value,label})),defaultValue:choices[0].value,progress:[...journal]})
   const chosen = choices.find(choice => choice.value === answer)
   ensure(chosen,'Choose an available Settle option.')
@@ -853,7 +853,7 @@ function settleFeat(state,rows,{faction,spend,returning,recycle,options,reply},r
       ensure(requested > 0 && requested <= recruitLimit,`Check the native Settlements, starting Control and Available Warbands at ${name}.`)
       spend(3)
       placeFromStock(state,name,nationBand,requested,recycle,journal)
-      journal.push(`${name} +${requested} recruited Warbands`)
+      journal.push(`${name} +${requested} recruited Warband${requested === 1 ? '' : 's'}`)
     }
     if (mode === 'settlement' || mode === 'both') {
       ensure(on(space,nationBand) >= 2 && availability(state)[nationSite] > 0,`Settling ${name} requires two Warbands and an Available Settlement.`)
