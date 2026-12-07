@@ -507,7 +507,9 @@ export function runBattle(state,config,roll,reply = null) {
     const allDefenders = site.garrison*8 + inside.reduce((total,unit)=>total+lossOf(unit,'storm'),0)
     return {captures:storming.length > storm.length && damage >= allDefenders,losses:escalade.length+storm.length}
   }
+  const assaultAllowed = !config.ravage && !config.noAssault && !config.siegeOnly
   function usefulWithdrawal(site,group) {
+    if (!assaultAllowed) return false
     if (onlySite !== undefined && onlySite !== site.index || !group.length) return false
     const inside = insideOf(site)
     const garrisoned = [...inside,...group]
@@ -612,7 +614,7 @@ export function runBattle(state,config,roll,reply = null) {
     if (take) explain(attacker,'Battle consequences',`Assign ${take} Plunder to the acting faction first, then to allies with room.`)
     return take
   }
-  if (present(participants).length && !inField(defenders).length && !config.ravage && !config.noAssault && !config.siegeOnly) {
+  if (present(participants).length && !inField(defenders).length && assaultAllowed) {
     let left = onlySite === undefined ? sortedSites : sortedSites.filter(site => site.index === onlySite)
     while (left.length && present(participants).length) {
       omens.assault.clear()

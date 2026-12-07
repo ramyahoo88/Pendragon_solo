@@ -1,7 +1,7 @@
 import { BY_NAME, COMMANDS, FEATS, NAMES, SEAS } from './data.mjs'
 import { battleEnemies } from './battle.mjs'
 import { commandFields, runCommand } from './commands.mjs'
-import { militaryFields, raidPaths, runMilitary } from './operations.mjs'
+import { militaryFields, runMilitary } from './operations.mjs'
 import { clone, ensure, on } from './position.mjs'
 
 const britons = ['d','c']
@@ -164,35 +164,24 @@ export function runGrantedEvent(state,id,faction,side,operation,roll,fight,reply
   return notes.join(' ')
 }
 
+export function validSaxonRaidTargets(rows) {
+  return Array.isArray(rows) && rows.length >= 1 && rows.length <= 4 && rows.every(row =>
+    row && Object.hasOwn(BY_NAME,row.space) && Object.keys(row).every(key=>['space','route','via','tactic'].includes(key)) &&
+    (!row.route || Object.hasOwn(SEAS,row.route) || ['land','wall'].includes(row.route)) &&
+    (!row.via || Object.hasOwn(BY_NAME,row.via)) && [undefined,false,true,'','yes','on'].includes(row.tactic))
+}
+
 export function humanSaxonResponse(state,roll,fight,reply) {
-  const base = {faction:'x',command:'Raid',options:{free:true,spaceLimit:4,diceOverride:3,allowFeat:true},rows:[],input:{}}
-  const direct = militaryFields(state,'x','Raid','',base.options).rows[0].options.slice(1)
+  const options = {free:true,spaceLimit:4,diceOverride:3,allowFeat:true}
+  const direct = militaryFields(state,'x','Raid','',options).rows[0].options.slice(1)
   if (!direct.length) return {accepted:false,note:''}
   const feat = reply({stage:'Conspiratio Barbarica',title:'Will Saxons take their free Raid?',defaultValue:'decline',progress:[],
     options:[{value:'decline',label:'Decline the Raid'},{value:'Surprise',label:'Raid with Surprise'},{value:'Ravage',label:'Raid with Ravage'},{value:'',label:'Raid without a Feat'}]})
   if (feat === 'decline') return {accepted:false,note:''}
-  const choices = militaryFields(state,'x','Raid',feat,base.options).rows[0].options.slice(1)
-  let surpriseUsed = false
-  while (base.rows.length < 4) {
-    const used = new Set(base.rows.map(row => row.space))
-    const regions = choices.filter(([name]) => !used.has(name) && (!surpriseUsed || raidPaths(state,'x',name,'').length))
-    if (!regions.length) break
-    const options = regions.map(([value,label]) => ({value,label}))
-    if (base.rows.length) options.unshift({value:'',label:'Done selecting targets'})
-    const name = reply({stage:'Saxon free Raid',title:'Choose target '+(base.rows.length+1),options,defaultValue:options[0].value,progress:[]})
-    if (!name) break
-    const paths = raidPaths(state,'x',name,surpriseUsed ? '' : feat)
-    const path = paths.length === 1 ? paths[0].key : reply({
-      stage:'Saxon free Raid',title:'Choose a route to '+name,options:paths.map(path => ({value:path.key,label:path.label})),defaultValue:paths[0].key,progress:[],
-    })
-    const [route,via] = path.split('@')
-    const row = {space:name,route,via}
-    if (feat === 'Ravage' || feat === 'Surprise' && !surpriseUsed && !via) {
-      row.tactic = reply({stage:'Saxon free Raid',title:'Use '+feat+' in '+name+'?',defaultValue:'no',progress:[],
-        options:[{value:'yes',label:'Yes'},{value:'no',label:'No'}]})
-    }
-    surpriseUsed ||= feat === 'Surprise' && Boolean(via || row.tactic === 'yes')
-    base.rows.push(row)
-  }
-  return {accepted:Boolean(base.rows.length),note:runMilitary(state,{...base,feat},roll,fight,reply)}
+  const raidSetup = militaryFields(state,'x','Raid',feat,options)
+  const first = [{space:direct[0][0]}]
+  const rows = reply({stage:'Saxon free Raid',title:'Choose up to four Raid targets',raidSetup,board:state,
+    defaultValue:first,options:[{value:first,label:'Raid '+direct[0][1]}],progress:[]})
+  ensure(validSaxonRaidTargets(rows),'Choose one to four Saxon Raid targets and their routes.')
+  return {accepted:true,note:runMilitary(state,{faction:'x',command:'Raid',feat,options,rows},roll,fight,reply)}
 }

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { REGIONS } from '../src/data.mjs'
-import { availability, opening, setImperium, validatePosition } from '../src/position.mjs'
+import { runEvent as playCard } from '../src/events.mjs'
+import { resolveRevenue } from '../src/sequence.mjs'
+import { availability, countStrongholds, opening, scores, setImperium, validatePosition } from '../src/position.mjs'
 import { epochChoices, runEpochEconomy } from '../src/epoch-economy.mjs'
 
 function dice(named = {}) {
@@ -252,4 +254,44 @@ test('Rhiotamus validates the participating force and lets the Dux select its ex
   assert.equal(state.pools.casualties,1)
   assert.equal(state.tracks.prestige,5)
   validatePosition(state)
+})
+
+test('Cutting the Ties places available Militia at Autonomy with Civilian Dominance before Cavalry departures',() => {
+  for (const [politics,available,placed,depart] of [['ac',6,6,6],['ac',17,10,6],['ac',0,0,6],['f',6,0,0]]) {
+    const game = opening(144,{seat:'x'})
+    setImperium(game,politics)
+    game.tracks.red = game.tracks.blue = 0
+    if (available === 17) {
+      let left = 11
+      for (const land of Object.values(game.land)) {
+        const n = Math.min(left,land.units.mil[0])
+        land.units.mil[0] -= n
+        left -= n
+      }
+    } else if (available === 0) game.land.Regni.units.mil[0] += 6
+    const old = Object.fromEntries(Object.entries(game.land).map(([name,land])=>[name,land.units.mil[0]]))
+    const cavalry = count(game,'cav')
+    assert.equal(availability(game).mil,available)
+    const note = runEvent(game,80,{},dice({'Cavalry donatio':2}))
+    assert.equal(game.imperium,politics)
+    assert.equal(available-availability(game).mil,placed)
+    assert.equal(cavalry-count(game,'cav'),depart)
+    const destinations = Object.entries(old).filter(([name,n])=>game.land[name].units.mil[0]>n)
+    assert.equal(destinations.length,placed ? 3 : 0)
+    for (const [name,n] of destinations) assert.ok(note.includes((game.land[name].units.mil[0]-n)+' in '+name))
+    validatePosition(game)
+  }
+})
+
+test('shaded Dal Riada adds a victory Settlement while Revenue counts the independent on-map Settlement',() => {
+  const game = opening(144,{seat:'s'})
+  game.land.Regni.sites[0] = {piece:'ss',employer:null}
+  const settlements = scores(game).s.victorySettlements
+  const renown = game.tracks.s
+  playCard(game,59,'s','shaded',{},()=>1)
+  assert.equal(scores(game).s.victorySettlements,settlements+1)
+  assert.equal(countStrongholds(game,'ss',null),1)
+  resolveRevenue(game)
+  assert.equal(game.tracks.s,renown+1)
+  validatePosition(game)
 })

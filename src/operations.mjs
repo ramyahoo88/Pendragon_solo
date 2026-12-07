@@ -62,6 +62,10 @@ export function raidPaths(state,faction,name,feat) {
   }
   return paths.sort((a,b) => a.minus-b.minus)
 }
+export function currentRaidReduction(state,faction,name,feat,route) {
+  // Keep the chosen route. An earlier Assault can remove a Fort on its patrolled coast.
+  return raidPaths(state,faction,name,feat).find(path=>path.key === route.key)?.minus ?? route.minus
+}
 function raidRouteFields(rows,state,faction,feat,name,origin) {
   if (!name) return rows.filter(field => field.key !== 'via')
   const paths = raidPaths(state,faction,name,feat)
@@ -361,7 +365,7 @@ export function runMilitary(state,spec,roll,fight,reply) {
     const name = row.space
     const kind = faction+'r'
     const values = Array.from({length:row.dice},() => roll(4,'Raid · '+(name === niallBox ? 'Niall’s box' : name)))
-    const requested = Math.max(0,values.reduce((n,value) => n+value,0)-row.route.minus)
+    const requested = Math.max(0,values.reduce((n,value) => n+value,0)-currentRaidReduction(state,faction,name,feat,row.route))
     const normal = raidLanding(state,faction,name,requested,reply,notes)
     if (name === niallBox) {
       ensure(!Number(row.niall || 0),'Raiders cannot return to Niall’s box as reinforcements.')

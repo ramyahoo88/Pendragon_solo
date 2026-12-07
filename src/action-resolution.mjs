@@ -6,7 +6,7 @@ import { grantOperation, humanSaxonResponse, runGrantedEvent } from './grants.mj
 import { raidBonusPlunder, runMilitary } from './operations.mjs'
 import { availability, changeTrack, clone, ensure, isHumanFaction, loaded, on, plunderTo } from './position.mjs'
 import { finishAction, log } from './sequence.mjs'
-import { makeRoller, planBotGrant, planRaid } from './bots.mjs'
+import { makeRoller, planBotGrant, planRaid, resolveBotRaidTarget } from './bots.mjs'
 
 const stepText = step => typeof step === 'string' ? step : step.heading+' · '+step.lines.join(' ')
 
@@ -23,6 +23,8 @@ export function replayAction(state,job,answers=[]) {
   let lastSpace = ''
   let afterRaid = job.afterRaid
   let movementShown = false
+  let option = job.option
+  let description = job.description
   const reply = question => {
     const movement = question.context && !movementShown && data.find(step => step?.heading === 'Intercept movement')
     if (movement) movementShown = true
@@ -32,7 +34,7 @@ export function replayAction(state,job,answers=[]) {
       progress:[...data.map(stepText),...(question.progress || [])],
     })
     const answer = answers[index++]
-    if (!question.counts) ensure(question.options.some(option => option.value === answer),'A saved tactical choice is unavailable.')
+    if (!question.counts && !question.raidSetup) ensure(question.options.some(option => option.value === answer),'A saved tactical choice is unavailable.')
     return answer
   }
   function finishDeepRaid(config,survivors,evaded) {
@@ -81,6 +83,23 @@ export function replayAction(state,job,answers=[]) {
     if (config.afterDeepRaid) finishDeepRaid(config,Math.max(0,report.attackingRaiderSurvivors-report.attackerPlunder),report.attackerEvaded)
     return report
   }
+  function fightRequests(requests) {
+    for (const request of requests) {
+      fight(request)
+      const rest = request.remainingRaid
+      if (!rest) continue
+      let ransomed = rest.ransomed
+      for (const target of rest.targets) {
+        const landing = resolveBotRaidTarget(after,rest,target,roll,data)
+        ransomed ||= Boolean(landing.ransomed)
+        if (landing.battle) fight(landing.battle)
+      }
+      if (rest.feat === 'Ransom' && !ransomed && ['feat','limitedFeat'].includes(option)) {
+        option = option === 'limitedFeat' ? 'limited' : 'command'
+        description = 'Raid'
+      }
+    }
+  }
   function saxonFollowUp() {
     lastSpace = ''
     let accepted = false
@@ -95,7 +114,7 @@ export function replayAction(state,job,answers=[]) {
         raid.state.rng = after.rng
         Object.assign(after,raid.state)
         data.push(raid.description,...raid.notes)
-        for (const config of raid.requests) fight(config)
+        fightRequests(raid.requests)
       }
     }
     if (accepted) {
@@ -109,7 +128,7 @@ export function replayAction(state,job,answers=[]) {
     if (job.requests) {
       if (job.inviteBeforeIntercept) reply({stage:'Invite',title:'Place the Foederati before Intercept',detail:job.inviteBeforeIntercept,
         confirmLabel:'Continue to Intercept',options:[{value:'ready',label:'Ready'}],defaultValue:'ready'})
-      for (const config of job.requests) fight(config)
+      fightRequests(job.requests)
     } else if (job.option === 'event' && job.operation.grant) {
       const grant = grantOperation(after,job.id,job.faction,job.side,job.operation.input,job.operation.restriction)
       if (grant?.owner && !isHumanFaction(after,grant.owner)) {
@@ -122,7 +141,7 @@ export function replayAction(state,job,answers=[]) {
           Object.assign(after,plan.base,{rng})
           if (plan.steps) data.push(...plan.steps)
           else if (plan.description) data.push(eventStep(plan.description))
-          for (const config of plan.requests) fight(config)
+          fightRequests(plan.requests)
           afterRaid = plan.afterRaid ?? afterRaid
         } else {
           const note = runGrantedEvent(after,job.id,job.faction,job.side,{...job.operation,rows:[],featRows:[]},roll,fight,reply)
@@ -153,7 +172,7 @@ export function replayAction(state,job,answers=[]) {
     ensure(index === answers.length,'Tactical choices no longer match the saved campaign.')
     const steps = data.filter(Boolean)
     const detail = steps.map(stepText).join(' ')
-    if (job.kind === 'action') finishAction(after,job.option,job.description,detail.slice(0,2940),dice,overrides,battles)
+    if (job.kind === 'action') finishAction(after,option,description,detail.slice(0,2940),dice,overrides,battles)
     if (job.kind === 'sample') log(after,'Sample Battle',detail.slice(0,2940),dice,battles)
     return {after,dice,detail,battles,steps}
   } catch (error) {

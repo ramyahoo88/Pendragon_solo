@@ -705,8 +705,8 @@ const epochEconomy = (() => {
   function tiesDestinations(state) {
     return REGIONS.filter(({name,terrain}) => terrain !== 'City' && ['b','c'].includes(control(state,name))).map(({name})=>name)
   }
-  function tiesCanShift(state) {
-    return ['rm','rc','am'].includes(state.imperium)
+  function takesTiesOption(state,input) {
+    return !human(state,'c') || isMarked(input['cut-ties'])
   }
   function tiesShift(state) {
     if (state.imperium === 'rm') setImperium(state,'rc')
@@ -715,7 +715,7 @@ const epochEconomy = (() => {
   function donatioStatus(state,card,input) {
     const draft = { ...state }
     if (card===79 && isRoman(draft)) setImperium(draft,draft.imperium === 'rm' ? 'rc' : 'am')
-    if (card===80 && (human(state,'c') ? isMarked(input['cut-ties']) : tiesCanShift(state))) tiesShift(draft)
+    if (card===80 && takesTiesOption(state,input)) tiesShift(draft)
     return draft
   }
   function donatioChoices(state,card,input) {
@@ -745,33 +745,29 @@ const epochEconomy = (() => {
   function placeTiesMilitia(state,input,roll) {
     const candidates = tiesDestinations(state)
     const count = Math.min(availability(state).mil,10)
-    if (!candidates.length || !count) return 0
+    if (!candidates.length || !count) return []
+    let placements
     if (human(state,'c') && candidates.some(name=>hasInput(input,'ties-militia-'+name))) {
-      const placed = candidates.map(name=>getNumber(input,'ties-militia-'+name,0,count))
-      ensure(sum(placed)===count,`Place exactly ${count} Militia among Briton-Controlled Regions.`)
-      for (const [i,name] of candidates.entries()) state.land[name].units.mil[0] += placed[i]
-      return count
+      placements = candidates.map(name=>[name,getNumber(input,'ties-militia-'+name,0,count)]).filter(([,n])=>n)
+      ensure(sum(placements.map(([,n])=>n))===count,`Place exactly ${count} Militia among Briton-Controlled Regions.`)
+    } else {
+      const chosen = []
+      const pool = [...candidates]
+      while (pool.length && chosen.length<3 && chosen.length<count) {
+        const lowest = Math.min(...pool.map(name=>on(state.land[name],'mil')))
+        const name = randomSpace(pool.filter(name=>on(state.land[name],'mil')===lowest),roll,'Cutting the Ties Militia')
+        chosen.push(name)
+        pool.splice(pool.indexOf(name),1)
+      }
+      placements = chosen.map((name,i)=>[name,Math.floor(count/chosen.length)+Number(i<count%chosen.length)])
     }
-    const chosen = []
-    const pool = [...candidates]
-    while (pool.length && chosen.length<3 && chosen.length<count) {
-      const lowest = Math.min(...pool.map(name=>on(state.land[name],'mil')))
-      const name = randomSpace(pool.filter(name=>on(state.land[name],'mil')===lowest),roll,'Cutting the Ties Militia')
-      chosen.push(name)
-      pool.splice(pool.indexOf(name),1)
-    }
-    const base = Math.floor(count/chosen.length)
-    const extras = count%chosen.length
-    for (const [i,name] of chosen.entries()) state.land[name].units.mil[0] += base+(i<extras?1:0)
-    return count
+    for (const [name,n] of placements) state.land[name].units.mil[0] += n
+    return placements
   }
   function respondToRescript(state,card,input,roll) {
     const prospective = donatioStatus(state,card,input)
-    const before = state.imperium
     setImperium(state,prospective.imperium)
-    let militia = 0
-    const takeMilitia = card===80 && (human(state,'c') ? isMarked(input['cut-ties']) : tiesCanShift({imperium:before}))
-    if (takeMilitia) militia = placeTiesMilitia(state,input,roll)
+    const militia = card===80 && takesTiesOption(state,input) ? placeTiesMilitia(state,input,roll) : []
     const cav = troopsOnMap(state,'cav')
     const dice = Math.ceil(cav/7)
     const resources = human(state,'d') ? getNumber(input,'donatio-resources',0,duxBudget(state,input)) : Math.min(duxBudget(state,input),3*dice)
@@ -787,7 +783,7 @@ const epochEconomy = (() => {
       for (const {name,key,loot} of gone) removeUnit(state.land[name],key,loot)
     }
     const text = card===79 ? 'Rescript of Honorius' : 'Cutting the Ties'
-    return `${text}.${militia ? ` Placed ${militia} Militia.`:''} Paid ${resources} Resources and ${wealth} Wealth before the roll. Returned ${losses} Cavalry to Available.`
+    return `${text}.${militia.length ? ` Placed Militia · ${militia.map(([name,n])=>n+' in '+name).join(', ')}.`:''} Paid ${resources} Resources and ${wealth} Wealth before the roll. Returned ${losses} Cavalry to Available.`
   }
   function tearsOfEpona(state) {
     if (marker(state,81,'unshaded')) return 'Tears of Epona is already active.'

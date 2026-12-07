@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { runBattle } from '../src/battle.mjs'
+import { planRaid } from '../src/bots.mjs'
 import { GROUPS } from '../src/data.mjs'
 import { replayAction } from '../src/action-resolution.mjs'
 import { grantOperation, humanSaxonResponse } from '../src/grants.mjs'
 import { militaryFields, runMilitary } from '../src/operations.mjs'
-import { clone, opening, setImperium, validatePosition } from '../src/position.mjs'
+import { availability, clone, opening, setImperium, validatePosition } from '../src/position.mjs'
 import { activeFaction, finishAction, startCards } from '../src/sequence.mjs'
 import { fresh, parseSave, push, rewind, serialize } from '../src/session.mjs'
 
 const noBattle = () => assert.fail('Unexpected Battle')
-function position(faction='x',seed=1041000) {
+function position(faction='x',seed=1041000,current=25,actor=faction) {
   const game = opening(seed,{seat:faction})
   for (const land of Object.values(game.land)) {
     land.units = Object.fromEntries(GROUPS.map(([key]) => [key,[0,0]]))
@@ -19,8 +21,8 @@ function position(faction='x',seed=1041000) {
   game.seas.brit = game.seas.hib = game.seas.germ = false
   game.land.Durotriges.pros = [2,2]
   game.land.Durotriges.units.mil = [1,0]
-  startCards(game,25,22)
-  while (activeFaction(game) !== faction) finishAction(game,'pass','Pass')
+  startCards(game,current,22)
+  while (activeFaction(game) !== actor) finishAction(game,'pass','Pass')
   return game
 }
 function operation(faction='x',rows=[{space:'Durotriges'}],extra={}) {
@@ -204,7 +206,7 @@ test('Event-granted Raid asks after the landing roll',() => {
 test('Conspiratio Barbarica selects all targets before rolling and then offers Battle',() => {
   const game = position()
   const stages = []
-  const choices = ['', 'Durotriges', '']
+  const choices = ['', [{space:'Durotriges'}]]
   let rolls = 0
   humanSaxonResponse(game,() => { rolls++; return 2 },noBattle,prompt => {
     stages.push(prompt.stage)
@@ -217,5 +219,111 @@ test('Conspiratio Barbarica selects all targets before rolling and then offers B
     assert.ok(!prompt.title.includes('Battle if Raiders land'))
     return choices.shift()
   })
-  assert.deepEqual(stages,['Conspiratio Barbarica','Saxon free Raid','Saxon free Raid','Raid Battle'])
+  assert.deepEqual(stages,['Conspiratio Barbarica','Saxon free Raid','Raid Battle'])
+})
+
+test('a granted non-player Raid uses all four Assault casualties at its next landing',() => {
+  const game = position('s',1000001,37)
+  game.land.Durotriges.units.mil = [0,0]
+  game.land.Durotriges.pros = [2,1]
+  game.land.Regni.sites[1] = {piece:'town',employer:null}
+  game.land.Regni.pros = [2,2]
+  game.land.Atrebates.pros = [1,1]
+  game.land.Iceni.units.xr = [17,0]
+  const action = {kind:'action',label:'Bryneich',description:'Bryneich',option:'event',id:37,faction:'s',side:'shaded',
+    operation:{grant:true,input:{grant:'x/Raid'},rows:[],featRows:[]}}
+  const before = clone(game)
+  const result = replayAction(game,action)
+  assert.equal(availability(game).xr,8)
+  assert.deepEqual(result.after.land.Regni.units.xr,[1,1])
+  assert.equal(result.after.land.Regni.sites[1],null)
+  assert.equal(result.after.land.Durotriges.units.xr[0],7)
+  assert.equal(availability(result.after).xr,0)
+  assert.ok(result.detail.indexOf('Town falls') < result.detail.indexOf('Durotriges · Oceanus'))
+  assert.deepEqual(game,before)
+  validatePosition(result.after)
+})
+
+test('a player counterattack changes the next non-player landing, including after save and Undo',() => {
+  const game = position('d',1000001,25,'x')
+  game.land.Durotriges.units.mil = [0,0]
+  game.land.Durotriges.pros = [2,1]
+  game.land.Regni.pros = [2,2]
+  game.land.Regni.units.cav = [2,0]
+  game.land.Iceni.units.xr = [23,0]
+  game.tracks.prestige = 80
+  const plan = planRaid(game,'x',sides => sides===4 ? 2 : 1,
+    {free:true,onlyTargets:name=>['Regni','Durotriges'].includes(name)})
+  const action = {kind:'action',label:'Raid + Ravage',description:'Raid + Ravage',option:'feat',faction:'x',
+    origin:plan.state,requests:plan.requests,descriptionText:plan.notes.join(' ')}
+  assert.equal(plan.feat,'Ravage')
+  assert.deepEqual(plan.targets.map(target=>target.rolls),[[2,2,2],undefined])
+  assert.equal(plan.state.land.Durotriges.units.xr[0],0)
+  const session = fresh(game)
+  session.work = {kind:'action',input:{battle:{job:action,answers:[]}},draft:null}
+  const reopened = parseSave(serialize(session))
+  const {job:savedJob} = reopened.work.input.battle
+  const openingPrompt = replayAction(game,action)
+  assert.equal(openingPrompt.prompt.stage,'Ravage')
+  assert.deepEqual(replayAction(reopened.game,savedJob),openingPrompt)
+  function finish(choice) {
+    const answers = [choice]
+    let result = replayAction(reopened.game,savedJob,answers)
+    while (result.prompt) {
+      answers.push(result.prompt.defaultValue)
+      result = replayAction(reopened.game,savedJob,answers)
+    }
+    validatePosition(result.after)
+    return result
+  }
+  const declined = finish('no')
+  const fought = finish('yes')
+  assert.equal(declined.after.land.Durotriges.units.xr[0],0)
+  assert.equal(fought.after.land.Durotriges.units.xr[0],2)
+  assert.deepEqual(reopened.work.input.battle.job,action)
+  push(reopened,'Raid + Ravage',fought.after)
+  assert.ok(rewind(reopened,'undo'))
+  assert.deepEqual(finish('yes'),fought)
+  assert.equal(parseSave(JSON.stringify({...JSON.parse(serialize(session)),version:'1.0.3'})).work.input.battle,undefined)
+})
+
+test('player Raid supply counts earlier Field Battle casualties before offering donors',() => {
+  const game = position('x')
+  game.land.Durotriges.units.mil = [0,0]
+  game.land.Durotriges.units.cav = [2,0]
+  game.land.Iceni.units.xr = [23,0]
+  const raid = job(operation('x',[{space:'Durotriges'},{space:'Regni',dice:'full'}]))
+  const first = replayAction(game,raid)
+  assert.equal(first.prompt.raid.landed,2)
+  assert.deepEqual(replayAction(game,raid,['skip']).prompt.supply,{requested:7,available:0,shortfall:7})
+  const afterFight = replayAction(game,raid,['d','none'])
+  assert.deepEqual(afterFight.prompt.supply,{requested:7,available:2,shortfall:5})
+})
+
+test('the grouped free Raid validates distinct targets, routes, and the single Surprise limit before rolling',() => {
+  const game = position()
+  const before = clone(game)
+  const tryRows = rows => humanSaxonResponse(game,()=>assert.fail('Premature Raid roll'),noBattle,
+    prompt=>prompt.raidSetup ? rows : 'Surprise')
+  const repeated = [{space:'Durotriges'},{space:'Durotriges'}]
+  assert.throws(()=>tryRows(repeated),/only once/)
+  assert.throws(()=>tryRows([{space:'Durotriges',route:'wall'}]),/legal Raid route/)
+  assert.throws(()=>tryRows([{space:'Regni',tactic:'yes'},{space:'Durotriges',tactic:'yes'}]),/one space/)
+  assert.throws(()=>tryRows([]),/one to four/)
+  assert.deepEqual(game,before)
+})
+
+test('later landings use the remaining Forts on the chosen patrolled coast',() => {
+  for (const assault of [false,true]) {
+    const game = position()
+    game.land.Durotriges.units.mil = [0,0]
+    game.land.Regni.sites[0] = {piece:'fort',employer:null}
+    game.seas.brit = true
+    const raid = operation('x',['Regni','Durotriges'].map(space=>({space,dice:'full'})))
+    const roll = ()=>4
+    const reply = q=>q.stage === 'Raid Battle' && assault ? 'd' : q.stage === 'Assault' ? '0' : q.defaultValue
+    runMilitary(game,raid,roll,config=>runBattle(game,config,roll,reply),reply)
+    assert.equal(game.land.Durotriges.units.xr[0],assault ? 12 : 11)
+    validatePosition(game)
+  }
 })

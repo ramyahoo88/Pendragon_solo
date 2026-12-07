@@ -873,28 +873,33 @@ function actionSelections(game,faction,input) {
   const spec = option !== 'event' && option !== 'pass' && (!featOption(option) || feat) ? commandSpec(game,faction,command,feat,option,input) : null
   return { option,command,feat,feats,side,sides,event,grant,spec }
 }
+function currentTargetForm() {
+  if (dialogView === 'saxon-raid') return {input:session.work.input.battle.raidDraft,operation:dialogData.spec,board:dialogData.board,saxonRaid:dialogData}
+  const input = session.work.input
+  const choice = actionSelections(state(),activeFaction(state()),input)
+  return {input,operation:choice.grant?.spec ?? choice.spec,board:workBoard()}
+}
 function targetMap(name) {
-  const input = session.work?.input
+  const {input,operation,board,saxonRaid} = currentTargetForm()
   const match = /^(rows|feats)(\d+)-(space|origin|destination)$/.exec(name)
   ensure(input && match,'This map target is no longer available.')
-  const game = state()
-  const choice = actionSelections(game,activeFaction(game),input)
-  const operation = choice.grant?.spec ?? choice.spec
   const rows = match[1] === 'rows' ? operation : operation?.featFields
   const spec = rows && operationRowFields(rows,match[1]+match[2]+'-',input).find(field => field.key === match[3])
   const targets = new Set(spec?.options.map(([key]) => key).filter(key => Object.hasOwn(BY_NAME,key)))
   ensure(targets.size,'No spaces are available for this target.')
   const scrollTop = dialog.scrollTop
-  modal(clean(spec.label),renderMap(workBoard(),targets),button('Back to action','map-back','ghost'),'target-map',{name,targets,scrollTop})
+  modal(clean(spec.label),renderMap(board,targets),button('Back to action','map-back','ghost'),'target-map',{name,targets,scrollTop,saxonRaid})
   dialog.scrollTop = 0
 }
 function returnFromTargetMap(value) {
-  const {name,targets,scrollTop} = dialogData
+  const {name,targets,scrollTop,saxonRaid} = dialogData
   if (value !== undefined) {
     ensure(targets.has(value),'Choose an available space.')
-    changeWork('action',name,value)
+    if (saxonRaid) session.work.input.battle.raidDraft[name] = value
+    else changeWork('action',name,value)
   }
-  actionDialog()
+  if (saxonRaid) saxonRaidForm(saxonRaid)
+  else actionDialog()
   dialog.querySelector(`[name="${CSS.escape(name)}"]`)?.focus({preventScroll:true})
   dialog.scrollTop = scrollTop
 }
@@ -1070,6 +1075,14 @@ function raidSupplySummary({requested,available,shortfall},values) {
   return `<p>${requested} requested · ${available} from Available · ${reused} from donors</p>
     <p class="${reused > shortfall ? 'error' : 'muted'}">${status}</p>`
 }
+function saxonRaidForm({spec,board}) {
+  const input = session.work.input.battle.raidDraft ??= {}
+  modal('Saxon free Raid',`<form id="saxon-raid-form" class="stack">
+    ${repeatedFields(spec,'rows',input,'Target')}
+    <button class="btn primary" type="submit">Confirm Raid targets ${icon('arrow')}</button></form>`,
+    button('Previous choice','battle-back','ghost')+button('Close action','close','ghost'),'saxon-raid',{spec,board})
+  save()
+}
 function resumeBattle() {
   const record = session.work?.input.battle
   ensure(record,'Start a Battle to make tactical choices.')
@@ -1104,6 +1117,7 @@ function resumeBattle() {
     return
   }
   const {prompt} = result
+  if (prompt.raidSetup) return saxonRaidForm({spec:prompt.raidSetup,board:prompt.board})
   const supply = prompt.supply
   const values = record.countDraft?.values ?? counts?.map(() => 0)
   const actionChoice = !prompt.context && (prompt.stage.includes('Raid') || ['Conspiratio Barbarica','Niall’s box','Settle','Invite'].includes(prompt.stage))
@@ -1121,7 +1135,7 @@ function resumeBattle() {
     ${battlePosition(prompt.context)}
     <form id="battle-form" class="stack">
       ${supply ? `<div class="callout small" data-raid-supply aria-live="polite">${raidSupplySummary(supply,values)}</div>
-        <p class="small muted">Leave counts at zero to use only Available Raiders. Reuse takes unloaded Raiders first. Plunder on any reused Raiders goes off board.</p>
+        <p class="small muted">Raiders lost earlier in this Raid are already included in Available. Leave the counts at zero to use only those in Available. Reuse takes unloaded Raiders first. Plunder on any reused Raiders goes off board.</p>
         ${diceList(result.dice)}` : ''}
       ${choiceFields}
       <button class="btn primary" type="submit" ${supply && reusedRaiderCount(values) > supply.shortfall ? 'disabled' : ''}>${continueLabel} ${icon('arrow')}</button>
@@ -1134,7 +1148,14 @@ function resumeBattle() {
 }
 function previousTacticalChoice() {
   const record = session.work.input.battle
-  record.answers.pop()
+  const previous = record.answers.pop()
+  delete record.raidDraft
+  if (Array.isArray(previous)) {
+    record.raidDraft = {rows:previous.length}
+    previous.forEach((row,i) => {
+      for (const [key,value] of Object.entries(row)) record.raidDraft['rows'+i+'-'+key] = value
+    })
+  }
   delete record.countDraft
   save()
   resumeBattle()
@@ -1252,6 +1273,7 @@ function epochDialog() {
       (final && scenarioInfo(game).finalRecovery && game.imperium !== 'f' ? stilichoFields(game,input) : '')
   } else if (phase === 'Revenue') {
     form = '<p>Calculate Prestige, Resources, taxation, and Renown from the board and Imperium status.</p>'
+    if (game.tracks.dalRiada) form += '<p>Dal Riada (#59) counts toward Scotti victory only. Revenue comes from non-Foederati Scotti Settlements on the map (§6.5.5).</p>'
   } else if (phase === 'Recovery & Reset') {
     form = `<p>Recover Prosperity, clear Momentum and reset Eligibility. Event #${game.next} returns to play.</p>${game.deckMode === 'digital' ? '' : number('Newly revealed card','next',input.next,1,83,'required')}`+stilichoFields(game,input)
   } else {
@@ -1286,7 +1308,7 @@ function epochPreview() {
     }
     advanceEpoch(after,info,replacement)
   },dice)
-  if ((phase === 'Annona' || upkeep) && plan.after.log.at(-1)?.detail) plan.description = plan.after.log.at(-1).detail
+  if ((phase === 'Annona' || phase === 'Epoch Event' || upkeep) && plan.after.log.at(-1)?.detail) plan.description = plan.after.log.at(-1).detail
   plan.upkeep = upkeep
   showPreview(plan,'epoch')
 }
@@ -1512,13 +1534,12 @@ function handleAction(action,value) {
     }
     case 'row-add':
     case 'row-remove': {
-      const input = session.work.input
-      const choice = actionSelections(state(),activeFaction(state()),input)
-      const operation = choice.grant?.spec ?? choice.spec
+      const {input,operation,saxonRaid} = currentTargetForm()
       const spec = value === 'rows' ? operation : operation?.featFields
       input[value] = repeatCount(spec,value,input)+(action === 'row-add' ? 1 : -1)
       if (value === 'rows' && Number(input.featTiming) >= input.rows) input.featTiming = 'after'
-      actionDialog()
+      if (saxonRaid) saxonRaidForm(saxonRaid)
+      else actionDialog()
       return
     }
     case 'action-back': actionDialog(); return
@@ -1707,6 +1728,12 @@ document.addEventListener('change',async event => {
       if (advanced && refocused?.closest('details')) refocused.closest('details').open = true
       refocused?.focus({preventScroll:true})
     }
+    if (target.form?.id === 'saxon-raid-form' && target.dataset.refresh) {
+      const scrollTop = dialog.scrollTop
+      saxonRaidForm(dialogData)
+      dialog.querySelector('[name="'+CSS.escape(target.name)+'"]')?.focus({preventScroll:true})
+      dialog.scrollTop = scrollTop
+    }
     if (target.form?.id === 'action-form' && (target.dataset.refresh || ['option','command','feat','side','grant','grantFeat','method','tradeAll'].includes(target.name) || (session.work.input.option === 'event' && target.tagName === 'SELECT' && !/^(eligible|event-recycle-|(rows|feats)\d+-)/.test(target.name)))) {
       if (['option','command','feat','side','grant','grantFeat'].includes(target.name)) {
         for (const key of Object.keys(session.work.input)) if (key.startsWith('rows') || key.startsWith('feats')) delete session.work.input[key]
@@ -1735,6 +1762,11 @@ document.addEventListener('input',event => {
   if (!form || !target.name) return
   try {
     if (form.id === 'journal-filters') { updateJournal(form); return }
+    if (form.id === 'saxon-raid-form') {
+      session.work.input.battle.raidDraft[target.name] = target.type === 'checkbox' && !target.checked ? '' : target.value
+      save()
+      return
+    }
     if (form.id === 'battle-form' && target.name === 'piece-count') {
       const record = session.work.input.battle
       const index = dialogData?.countIndex
@@ -1774,16 +1806,20 @@ document.addEventListener('submit',event => {
     if (form.id === 'new-form') {
       reviewNewCampaign(Object.fromEntries(new FormData(form)))
     }
-    if (form.id === 'battle-form') {
+    if (form.id === 'battle-form' || form.id === 'saxon-raid-form') {
       const record = session.work.input.battle
-      const {answers,countDraft} = record
+      const {answers,countDraft,raidDraft} = record
       const input = new FormData(form)
+      const answer = form.id === 'saxon-raid-form' ? collectRows(dialogData.spec,'rows',Object.assign(raidDraft,Object.fromEntries(input))) :
+        input.has('piece-count') ? input.getAll('piece-count').join(',') : input.get('answer')
       delete record.countDraft
-      answers.push(input.has('piece-count') ? input.getAll('piece-count').join(',') : input.get('answer'))
+      delete record.raidDraft
+      answers.push(answer)
       try { resumeBattle(); save() }
       catch (error) {
         answers.pop()
         if (countDraft) record.countDraft = countDraft
+        if (raidDraft) record.raidDraft = raidDraft
         throw error
       }
     }

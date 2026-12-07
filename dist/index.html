@@ -195,7 +195,7 @@ legend{padding:0 5px;color:var(--muted);font-size:12px;font-weight:650}
 const modules = {"data":{},"cards":{},"scenarios":{},"position":{},"sequence":{},"battle":{},"commands":{},"operations":{},"grants":{},"epoch-economy":{},"events":{},"event-policy":{},"bots":{},"action-resolution":{},"session":{},"ui":{}}
 ;
 (() => {
-const VERSION = '1.0.3'
+const VERSION = '1.0.4'
 const SCHEMA = 1
 const EDITION = 'GMT Living Rules · November 2023'
 const SCENARIO = 'Barbarian Conspiracy'
@@ -2062,7 +2062,9 @@ function runBattle(state,config,roll,reply = null) {
     const allDefenders = site.garrison*8 + inside.reduce((total,unit)=>total+lossOf(unit,'storm'),0)
     return {captures:storming.length > storm.length && damage >= allDefenders,losses:escalade.length+storm.length}
   }
+  const assaultAllowed = !config.ravage && !config.noAssault && !config.siegeOnly
   function usefulWithdrawal(site,group) {
+    if (!assaultAllowed) return false
     if (onlySite !== undefined && onlySite !== site.index || !group.length) return false
     const inside = insideOf(site)
     const garrisoned = [...inside,...group]
@@ -2167,7 +2169,7 @@ function runBattle(state,config,roll,reply = null) {
     if (take) explain(attacker,'Battle consequences',`Assign ${take} Plunder to the acting faction first, then to allies with room.`)
     return take
   }
-  if (present(participants).length && !inField(defenders).length && !config.ravage && !config.noAssault && !config.siegeOnly) {
+  if (present(participants).length && !inField(defenders).length && assaultAllowed) {
     let left = onlySite === undefined ? sortedSites : sortedSites.filter(site => site.index === onlySite)
     while (left.length && present(participants).length) {
       omens.assault.clear()
@@ -3455,6 +3457,10 @@ function raidPaths(state,faction,name,feat) {
   }
   return paths.sort((a,b) => a.minus-b.minus)
 }
+function currentRaidReduction(state,faction,name,feat,route) {
+  // Keep the chosen route. An earlier Assault can remove a Fort on its patrolled coast.
+  return raidPaths(state,faction,name,feat).find(path=>path.key === route.key)?.minus ?? route.minus
+}
 function raidRouteFields(rows,state,faction,feat,name,origin) {
   if (!name) return rows.filter(field => field.key !== 'via')
   const paths = raidPaths(state,faction,name,feat)
@@ -3754,7 +3760,7 @@ function runMilitary(state,spec,roll,fight,reply) {
     const name = row.space
     const kind = faction+'r'
     const values = Array.from({length:row.dice},() => roll(4,'Raid · '+(name === niallBox ? 'Niall’s box' : name)))
-    const requested = Math.max(0,values.reduce((n,value) => n+value,0)-row.route.minus)
+    const requested = Math.max(0,values.reduce((n,value) => n+value,0)-currentRaidReduction(state,faction,name,feat,row.route))
     const normal = raidLanding(state,faction,name,requested,reply,notes)
     if (name === niallBox) {
       ensure(!Number(row.niall || 0),'Raiders cannot return to Niall’s box as reinforcements.')
@@ -3865,14 +3871,14 @@ function runMilitary(state,spec,roll,fight,reply) {
   return notes.join(' ')
 }
 
-Object.assign(modules["operations"],{raidPaths,raidBonusPlunder,raidResponders,botForcesRaidBattle,militaryFields,interceptMoveText,runMilitary})
+Object.assign(modules["operations"],{raidPaths,currentRaidReduction,raidBonusPlunder,raidResponders,botForcesRaidBattle,militaryFields,interceptMoveText,runMilitary})
 })()
 ;
 (() => {
 const { BY_NAME, COMMANDS, FEATS, NAMES, SEAS } = modules["data"]
 const { battleEnemies } = modules["battle"]
 const { commandFields, runCommand } = modules["commands"]
-const { militaryFields, raidPaths, runMilitary } = modules["operations"]
+const { militaryFields, runMilitary } = modules["operations"]
 const { clone, ensure, on } = modules["position"]
 const britons = ['d','c']
 const barbarians = ['x','s']
@@ -4034,40 +4040,29 @@ function runGrantedEvent(state,id,faction,side,operation,roll,fight,reply) {
   return notes.join(' ')
 }
 
+function validSaxonRaidTargets(rows) {
+  return Array.isArray(rows) && rows.length >= 1 && rows.length <= 4 && rows.every(row =>
+    row && Object.hasOwn(BY_NAME,row.space) && Object.keys(row).every(key=>['space','route','via','tactic'].includes(key)) &&
+    (!row.route || Object.hasOwn(SEAS,row.route) || ['land','wall'].includes(row.route)) &&
+    (!row.via || Object.hasOwn(BY_NAME,row.via)) && [undefined,false,true,'','yes','on'].includes(row.tactic))
+}
+
 function humanSaxonResponse(state,roll,fight,reply) {
-  const base = {faction:'x',command:'Raid',options:{free:true,spaceLimit:4,diceOverride:3,allowFeat:true},rows:[],input:{}}
-  const direct = militaryFields(state,'x','Raid','',base.options).rows[0].options.slice(1)
+  const options = {free:true,spaceLimit:4,diceOverride:3,allowFeat:true}
+  const direct = militaryFields(state,'x','Raid','',options).rows[0].options.slice(1)
   if (!direct.length) return {accepted:false,note:''}
   const feat = reply({stage:'Conspiratio Barbarica',title:'Will Saxons take their free Raid?',defaultValue:'decline',progress:[],
     options:[{value:'decline',label:'Decline the Raid'},{value:'Surprise',label:'Raid with Surprise'},{value:'Ravage',label:'Raid with Ravage'},{value:'',label:'Raid without a Feat'}]})
   if (feat === 'decline') return {accepted:false,note:''}
-  const choices = militaryFields(state,'x','Raid',feat,base.options).rows[0].options.slice(1)
-  let surpriseUsed = false
-  while (base.rows.length < 4) {
-    const used = new Set(base.rows.map(row => row.space))
-    const regions = choices.filter(([name]) => !used.has(name) && (!surpriseUsed || raidPaths(state,'x',name,'').length))
-    if (!regions.length) break
-    const options = regions.map(([value,label]) => ({value,label}))
-    if (base.rows.length) options.unshift({value:'',label:'Done selecting targets'})
-    const name = reply({stage:'Saxon free Raid',title:'Choose target '+(base.rows.length+1),options,defaultValue:options[0].value,progress:[]})
-    if (!name) break
-    const paths = raidPaths(state,'x',name,surpriseUsed ? '' : feat)
-    const path = paths.length === 1 ? paths[0].key : reply({
-      stage:'Saxon free Raid',title:'Choose a route to '+name,options:paths.map(path => ({value:path.key,label:path.label})),defaultValue:paths[0].key,progress:[],
-    })
-    const [route,via] = path.split('@')
-    const row = {space:name,route,via}
-    if (feat === 'Ravage' || feat === 'Surprise' && !surpriseUsed && !via) {
-      row.tactic = reply({stage:'Saxon free Raid',title:'Use '+feat+' in '+name+'?',defaultValue:'no',progress:[],
-        options:[{value:'yes',label:'Yes'},{value:'no',label:'No'}]})
-    }
-    surpriseUsed ||= feat === 'Surprise' && Boolean(via || row.tactic === 'yes')
-    base.rows.push(row)
-  }
-  return {accepted:Boolean(base.rows.length),note:runMilitary(state,{...base,feat},roll,fight,reply)}
+  const raidSetup = militaryFields(state,'x','Raid',feat,options)
+  const first = [{space:direct[0][0]}]
+  const rows = reply({stage:'Saxon free Raid',title:'Choose up to four Raid targets',raidSetup,board:state,
+    defaultValue:first,options:[{value:first,label:'Raid '+direct[0][1]}],progress:[]})
+  ensure(validSaxonRaidTargets(rows),'Choose one to four Saxon Raid targets and their routes.')
+  return {accepted:true,note:runMilitary(state,{faction:'x',command:'Raid',feat,options,rows},roll,fight,reply)}
 }
 
-Object.assign(modules["grants"],{grantRule,setGrantMarkers,grantOperation,runGrantedEvent,humanSaxonResponse})
+Object.assign(modules["grants"],{grantRule,setGrantMarkers,grantOperation,runGrantedEvent,validSaxonRaidTargets,humanSaxonResponse})
 })()
 ;
 (() => {
@@ -4777,8 +4772,8 @@ const epochEconomy = (() => {
   function tiesDestinations(state) {
     return REGIONS.filter(({name,terrain}) => terrain !== 'City' && ['b','c'].includes(control(state,name))).map(({name})=>name)
   }
-  function tiesCanShift(state) {
-    return ['rm','rc','am'].includes(state.imperium)
+  function takesTiesOption(state,input) {
+    return !human(state,'c') || isMarked(input['cut-ties'])
   }
   function tiesShift(state) {
     if (state.imperium === 'rm') setImperium(state,'rc')
@@ -4787,7 +4782,7 @@ const epochEconomy = (() => {
   function donatioStatus(state,card,input) {
     const draft = { ...state }
     if (card===79 && isRoman(draft)) setImperium(draft,draft.imperium === 'rm' ? 'rc' : 'am')
-    if (card===80 && (human(state,'c') ? isMarked(input['cut-ties']) : tiesCanShift(state))) tiesShift(draft)
+    if (card===80 && takesTiesOption(state,input)) tiesShift(draft)
     return draft
   }
   function donatioChoices(state,card,input) {
@@ -4817,33 +4812,29 @@ const epochEconomy = (() => {
   function placeTiesMilitia(state,input,roll) {
     const candidates = tiesDestinations(state)
     const count = Math.min(availability(state).mil,10)
-    if (!candidates.length || !count) return 0
+    if (!candidates.length || !count) return []
+    let placements
     if (human(state,'c') && candidates.some(name=>hasInput(input,'ties-militia-'+name))) {
-      const placed = candidates.map(name=>getNumber(input,'ties-militia-'+name,0,count))
-      ensure(sum(placed)===count,`Place exactly ${count} Militia among Briton-Controlled Regions.`)
-      for (const [i,name] of candidates.entries()) state.land[name].units.mil[0] += placed[i]
-      return count
+      placements = candidates.map(name=>[name,getNumber(input,'ties-militia-'+name,0,count)]).filter(([,n])=>n)
+      ensure(sum(placements.map(([,n])=>n))===count,`Place exactly ${count} Militia among Briton-Controlled Regions.`)
+    } else {
+      const chosen = []
+      const pool = [...candidates]
+      while (pool.length && chosen.length<3 && chosen.length<count) {
+        const lowest = Math.min(...pool.map(name=>on(state.land[name],'mil')))
+        const name = randomSpace(pool.filter(name=>on(state.land[name],'mil')===lowest),roll,'Cutting the Ties Militia')
+        chosen.push(name)
+        pool.splice(pool.indexOf(name),1)
+      }
+      placements = chosen.map((name,i)=>[name,Math.floor(count/chosen.length)+Number(i<count%chosen.length)])
     }
-    const chosen = []
-    const pool = [...candidates]
-    while (pool.length && chosen.length<3 && chosen.length<count) {
-      const lowest = Math.min(...pool.map(name=>on(state.land[name],'mil')))
-      const name = randomSpace(pool.filter(name=>on(state.land[name],'mil')===lowest),roll,'Cutting the Ties Militia')
-      chosen.push(name)
-      pool.splice(pool.indexOf(name),1)
-    }
-    const base = Math.floor(count/chosen.length)
-    const extras = count%chosen.length
-    for (const [i,name] of chosen.entries()) state.land[name].units.mil[0] += base+(i<extras?1:0)
-    return count
+    for (const [name,n] of placements) state.land[name].units.mil[0] += n
+    return placements
   }
   function respondToRescript(state,card,input,roll) {
     const prospective = donatioStatus(state,card,input)
-    const before = state.imperium
     setImperium(state,prospective.imperium)
-    let militia = 0
-    const takeMilitia = card===80 && (human(state,'c') ? isMarked(input['cut-ties']) : tiesCanShift({imperium:before}))
-    if (takeMilitia) militia = placeTiesMilitia(state,input,roll)
+    const militia = card===80 && takesTiesOption(state,input) ? placeTiesMilitia(state,input,roll) : []
     const cav = troopsOnMap(state,'cav')
     const dice = Math.ceil(cav/7)
     const resources = human(state,'d') ? getNumber(input,'donatio-resources',0,duxBudget(state,input)) : Math.min(duxBudget(state,input),3*dice)
@@ -4859,7 +4850,7 @@ const epochEconomy = (() => {
       for (const {name,key,loot} of gone) removeUnit(state.land[name],key,loot)
     }
     const text = card===79 ? 'Rescript of Honorius' : 'Cutting the Ties'
-    return `${text}.${militia ? ` Placed ${militia} Militia.`:''} Paid ${resources} Resources and ${wealth} Wealth before the roll. Returned ${losses} Cavalry to Available.`
+    return `${text}.${militia.length ? ` Placed Militia · ${militia.map(([name,n])=>n+' in '+name).join(', ')}.`:''} Paid ${resources} Resources and ${wealth} Wealth before the roll. Returned ${losses} Cavalry to Available.`
   }
   function tearsOfEpona(state) {
     if (marker(state,81,'unshaded')) return 'Tears of Epona is already active.'
@@ -7154,7 +7145,7 @@ const { botEventInput, eventBattleRequests, eventChoices, eventSides, rivalCaesa
 const { hasEventEffect, selectBotEventInput } = modules["event-policy"]
 const { grantRule, setGrantMarkers } = modules["grants"]
 const { civitatesMusterCapacity, runCommand, runCommandFeat, settleSpaceLimit } = modules["commands"]
-const { botForcesRaidBattle, interceptMoveText, raidBonusPlunder, raidResponders } = modules["operations"]
+const { botForcesRaidBattle, currentRaidReduction, interceptMoveText, raidBonusPlunder, raidResponders } = modules["operations"]
 const { addProsperity, availability, boardTotals, changeTrack, clone, control, countStrongholds, duxFunds, friendlyControl, goldAvailable, hasStronghold, isFragmentation, loaded, makeRoller: positionRoller, moveUnits, on, piecesByOwner, plunderTo, preemption, removeProsperity, scores, spendCivitates, spendDux, sum, toOwner, totalProsperity } = modules["position"]
 const { actionOptions, activeFaction, finishAction, isPivotalCard, pivotalOptions, resolveImperium } = modules["sequence"]
 const makeRoller = positionRoller
@@ -8783,12 +8774,12 @@ function raidRoutes(state,faction) {
       const waters = faction === 'x' && sea === 'sept' && effectiveMarker(state,37,'shaded') ? ['sept','germ'] : [sea]
       const defended = [...new Set(waters.filter(selected => state.seas[selected]).flatMap(selected => coasts[selected]))]
       const minus = patrol(defended) + raidDefenceModifier(state,faction,name,sea,false)
-      return { via:SEAS[sea], minus, sea }
+      return { key:sea, via:SEAS[sea], minus, sea }
     })
-    if (base.some(r => r.name === name || region.adj.includes(r.name))) crossing.push({via:'Local Settlement',minus:raidDefenceModifier(state,faction,name,null,true)})
+    if (base.some(r => r.name === name || region.adj.includes(r.name))) crossing.push({key:'land',via:'Local Settlement',minus:raidDefenceModifier(state,faction,name,null,true)})
     if (faction === 's' && ['Novantae','Votadini'].includes(name)) {
       const wall = effectiveMarker(state,69,'shaded') ? 0 : fortsIn(state,['Carvetii','Textoverdi'])
-      crossing.push({via:'Caledonia',minus:wall + raidDefenceModifier(state,faction,name,null,true)})
+      crossing.push({key:'wall',via:'Caledonia',minus:wall + raidDefenceModifier(state,faction,name,null,true)})
     }
     if (crossing.length) direct[name] = crossing.sort((a,b) => a.minus-b.minus)[0]
   }
@@ -8909,6 +8900,66 @@ function raidRequest(state,faction,target,arrived,loadedOnArrival,feat,standingC
   }
   return sorted.map(({defender}) => buildRequest(defender)).find(request => guaranteedRaidAssault(state,request)) || null
 }
+// Resolve one committed Raid target against the board left by the preceding Battle.
+function resolveBotRaidTarget(state,raid,target,roll,notes) {
+  const {faction,feat,forceRaidBattle} = raid
+  const {name,route,dice} = target
+  const raider = faction+'r'
+  const other = faction === 's' ? 'x' : 's'
+  const rolls = Array.from({length:dice},() => roll(4,'Raid · '+name))
+  const minus = route.key ? currentRaidReduction(state,faction,name,feat,route) : route.minus
+  const potential = Math.max(0,sum(rolls)-minus)
+  const normal = Math.min(availability(state)[raider],potential)
+  const result = {rolls,potential}
+  notes.push(`${name} · ${route.via}, ${dice}D4 (${rolls.join('+')})${minus ? ` adjusted by ${-minus}` : ''} · ${normal} ${normal === 1 ? 'Raider' : 'Raiders'} from Available.`)
+  const space = state.land[name]
+  if (!space) {
+    state.tracks.niall += normal
+    notes.push(`Hold ${normal} Scotti Raiders in Niall’s box.`)
+    return result
+  }
+  const extra = target.fromNiall || 0
+  const arriving = normal+extra
+  if (!arriving) return result
+  state.tracks.niall -= extra
+  const oldCargo = loaded(space,raider)
+  const startingControl = control(state,name)
+  space.units[raider][0] += arriving
+  const tentative = route.deep ? raidRequest(state,faction,target,arriving,0,feat,startingControl) : null
+  if (tentative?.afterDeepRaid) {
+    notes.push(`${name}: ${arriving} land. Resolve Deep Raid reactions before Plunder.`)
+    result.battle = tentative
+    return result
+  }
+  const limit = target.ravaging ? arriving : Math.min(arriving,space.pop)
+  const basePlunder = plunderTo(space,raider,limit)
+  const taken = basePlunder+raidBonusPlunder(state,name,faction,startingControl,arriving-basePlunder)
+  if (startingControl === other) changeTrack(state,other,-taken)
+  notes.push(`${name}: ${arriving} land and take ${taken} Plunder.`)
+  if (target.ravaging && roll(6,'Ravage · '+name) >= 4 && space.pop) {
+    space.pop--
+    state.tracks.refugees = Math.min(4,state.tracks.refugees+1)
+    notes.push(`${name} loses one Population to Ravage.`)
+  }
+  if (feat === 'Ransom') {
+    const payer = ransomPayer(state,name)
+    if (payer) {
+      result.ransomed = true
+      if (ransoms(state,name,roll)) {
+        changeTrack(state,payer,-1)
+        changeTrack(state,'s',1)
+      }
+    }
+  }
+  const newGold = loaded(space,raider)-oldCargo
+  const battle = forceRaidBattle && pickBest(battleEnemies(state,name,faction,'Raid').map(defender=>({
+    name,defender,rank:[raidExposure(state,name,faction,defender),...opponentRank(state,faction,defender)],
+  })),roll,'Mistborn · Battle opponent')
+  const request = battle ? {name,attacker:faction,defender:battle.defender,source:'Raid',attackers:{[raider]:[arriving,newGold]},trap:[raider],trapSide:'attacker'} :
+    raidRequest(state,faction,target,arriving,newGold,feat,startingControl)
+  if (request) result.battle = {...request,raidController:startingControl,raidedFaction:other,raidPlunder:newGold}
+  return result
+}
 function planRaid(start,faction,roll,{oneSpace = false,allowedFeat = true,free = false,capOverride,diceOverride,onlyTargets,targetRank,forceRaidBattle=false} = {}) {
   const state = clone(start)
   const scotti = faction === 's'
@@ -8920,10 +8971,8 @@ function planRaid(start,faction,roll,{oneSpace = false,allowedFeat = true,free =
   const targets = []
   const notes = []
   const requests = []
-  const raider = faction+'r'
-  const other = scotti ? 'x' : 's'
   const usingNiall = scotti && effectiveMarker(state,68,'shaded')
-  let fromNiall = usingNiall ? state.tracks.niall : 0
+  const fromNiall = usingNiall ? state.tracks.niall : 0
   let budget = state.tracks[faction]
   const canRavage = allowedFeat && !scotti && Object.values(shieldsOf(start)).some(margin => margin >= -2)
   if (!Object.keys(direct).length || (!scotti && budget === 0 && !free)) return {targets,notes}
@@ -8949,7 +8998,7 @@ function planRaid(start,faction,roll,{oneSpace = false,allowedFeat = true,free =
         const deep = []
         for (const {name,terrain,adj} of REGIONS) {
           if (terrain === 'City' || direct[name] || friendlyControl(start,name,faction) || (scotti && totalProsperity(start.land[name]) <= enemyTroops(start,name,faction))) continue
-          const approaches = adj.filter(n => direct[n]).map(n => ({via:direct[n].via+' via '+n,minus:direct[n].minus,deep:true}))
+          const approaches = adj.filter(n => direct[n]).map(n => ({key:direct[n].key+'@'+n,via:direct[n].via+' via '+n,minus:direct[n].minus,deep:true}))
           const route = approaches.sort((a,b) => a.minus-b.minus)[0]
           if (route && raidAllowed(start,name,route,faction,big,mode)) deep.push({name,route,rank:rank(name,route)})
         }
@@ -8965,10 +9014,6 @@ function planRaid(start,faction,roll,{oneSpace = false,allowedFeat = true,free =
   }
   if (!targets.length) return {targets,notes}
   const main = targets.filter(target => state.land[target.name])
-  for (const target of targets) {
-    target.rolls = Array.from({length:target.dice},() => roll(4,'Raid · '+target.name))
-    target.potential = Math.max(0,sum(target.rolls)-target.route.minus)
-  }
   const ravage = canRavage ? ravageChoices(start,main,faction,roll) : []
   if (ravage.length) {
     feat = 'Ravage'
@@ -8985,61 +9030,23 @@ function planRaid(start,faction,roll,{oneSpace = false,allowedFeat = true,free =
   }
   // Fees come due before any Ransom or Plunder income.
   state.tracks[faction] = budget
-  const preRaidAvailability = availability(start)[raider]
-  let left = preRaidAvailability
-  if (allowedFeat && scotti && !feat && main.some((t,i) => (t.potential > 0 || (i === 0 && fromNiall)) && ransomPayer(state,t.name))) feat = 'Ransom'
-  for (const target of targets) {
-    const space = state.land[target.name]
-    const normal = Math.min(left,target.potential)
-    left -= normal
-    if (!space) {
-      state.tracks.niall += normal
-      notes.push(`Hold ${normal} Scotti Raiders in Niall’s box.`)
-      continue
-    }
-    const extra = target === main[0] ? fromNiall : 0
-    const arriving = normal+extra
-    if (!arriving) continue
-    if (extra) {
-      state.tracks.niall -= extra
-      fromNiall = 0
-    }
-    const oldCargo = loaded(space,raider)
-    const startingControl = control(start,target.name)
-    space.units[raider][0] += arriving
-    const tentative = target.route.deep ? raidRequest(state,faction,target,arriving,0,feat,startingControl) : null
-    if (tentative?.afterDeepRaid) {
-      requests.push(tentative)
-      notes.push(`${target.name}: ${arriving} land. Resolve Deep Raid reactions before Plunder.`)
-      continue
-    }
-    const limit = target.ravaging ? arriving : Math.min(arriving,space.pop)
-    const basePlunder = plunderTo(space,raider,limit)
-    const taken = basePlunder+raidBonusPlunder(state,target.name,faction,startingControl,arriving-basePlunder)
-    if (startingControl === other) changeTrack(state,other,-taken)
-    notes.push(`${target.name}: ${arriving} land and take ${taken} Plunder.`)
-    if (target.ravaging && roll(6,'Ravage · '+target.name) >= 4 && space.pop) {
-      space.pop--
-      state.tracks.refugees = Math.min(4,state.tracks.refugees+1)
-      notes.push(`${target.name} loses one Population to Ravage.`)
-    }
-    if (feat === 'Ransom') {
-      const payer = ransomPayer(state,target.name)
-      if (payer && ransoms(state,target.name,roll)) {
-        changeTrack(state,payer,-1)
-        changeTrack(state,'s',1)
-      }
-    }
-    const newGold = loaded(space,raider)-oldCargo
-    const battle = forceRaidBattle && pickBest(battleEnemies(state,target.name,faction,'Raid').map(defender=>({
-      name:target.name,defender,rank:[raidExposure(state,target.name,faction,defender),...opponentRank(state,faction,defender)],
-    })),roll,'Mistborn · Battle opponent')
-    const request = battle ? {name:target.name,attacker:faction,defender:battle.defender,source:'Raid',attackers:{[raider]:[arriving,newGold]},trap:[raider],trapSide:'attacker'} :
-      raidRequest(state,faction,target,arriving,newGold,feat,startingControl)
-    if (request) requests.push({...request,raidController:startingControl,raidedFaction:other,raidPlunder:newGold})
+  if (main.length && fromNiall) main[0].fromNiall = fromNiall
+  if (allowedFeat && scotti && !feat && main.some(target=>ransomPayer(state,target.name))) feat = 'Ransom'
+  const raid = {faction,feat,forceRaidBattle}
+  let ransomed = false
+  for (const [index,target] of targets.entries()) {
+    const landing = resolveBotRaidTarget(state,raid,target,roll,notes)
+    target.rolls = landing.rolls
+    target.potential = landing.potential
+    ransomed ||= Boolean(landing.ransomed)
+    if (!landing.battle) continue
+    const remaining = targets.slice(index+1)
+    if (remaining.length) landing.battle.remainingRaid = {...raid,targets:remaining,ransomed}
+    requests.push(landing.battle)
+    break
   }
-  const description = targets.map(target =>
-    `${target.name} · ${target.route.via}, ${target.dice}D4 (${target.rolls.join('+')})${target.route.minus ? ` adjusted by ${-target.route.minus}` : ''} · up to ${target.potential} Raiders`).join('; ')
+  if (feat === 'Ransom' && !ransomed && !requests[0]?.remainingRaid) feat = null
+  const description = 'Raid targets in order: '+targets.map(target=>target.name).join(', ')+'.'
   return {state,targets,feat,notes,description,requests}
 }
 
@@ -9767,7 +9774,7 @@ function proposeBot(state, scripted = [], choices = {}, grantRoll = null) {
   return explain(auto('pass','Pass','No Raid target met the available Renown and targeting requirements.'),faction === 'x' ? '8.6.5' : '8.5.6','No eligible target could be reached with the available forces and Renown.')
 }
 
-Object.assign(modules["bots"],{makeRoller,chooseSpace,barbarianReturn,civitatesMuster,civitatesTrade,duxTrain,planRaid,planBotGrant,eventPlan,botPivotalChoice,proposeBot})
+Object.assign(modules["bots"],{makeRoller,chooseSpace,barbarianReturn,civitatesMuster,civitatesTrade,duxTrain,resolveBotRaidTarget,planRaid,planBotGrant,eventPlan,botPivotalChoice,proposeBot})
 })()
 ;
 (() => {
@@ -9779,7 +9786,7 @@ const { grantOperation, humanSaxonResponse, runGrantedEvent } = modules["grants"
 const { raidBonusPlunder, runMilitary } = modules["operations"]
 const { availability, changeTrack, clone, ensure, isHumanFaction, loaded, on, plunderTo } = modules["position"]
 const { finishAction, log } = modules["sequence"]
-const { makeRoller, planBotGrant, planRaid } = modules["bots"]
+const { makeRoller, planBotGrant, planRaid, resolveBotRaidTarget } = modules["bots"]
 const stepText = step => typeof step === 'string' ? step : step.heading+' · '+step.lines.join(' ')
 
 function replayAction(state,job,answers=[]) {
@@ -9795,6 +9802,8 @@ function replayAction(state,job,answers=[]) {
   let lastSpace = ''
   let afterRaid = job.afterRaid
   let movementShown = false
+  let option = job.option
+  let description = job.description
   const reply = question => {
     const movement = question.context && !movementShown && data.find(step => step?.heading === 'Intercept movement')
     if (movement) movementShown = true
@@ -9804,7 +9813,7 @@ function replayAction(state,job,answers=[]) {
       progress:[...data.map(stepText),...(question.progress || [])],
     })
     const answer = answers[index++]
-    if (!question.counts) ensure(question.options.some(option => option.value === answer),'A saved tactical choice is unavailable.')
+    if (!question.counts && !question.raidSetup) ensure(question.options.some(option => option.value === answer),'A saved tactical choice is unavailable.')
     return answer
   }
   function finishDeepRaid(config,survivors,evaded) {
@@ -9853,6 +9862,23 @@ function replayAction(state,job,answers=[]) {
     if (config.afterDeepRaid) finishDeepRaid(config,Math.max(0,report.attackingRaiderSurvivors-report.attackerPlunder),report.attackerEvaded)
     return report
   }
+  function fightRequests(requests) {
+    for (const request of requests) {
+      fight(request)
+      const rest = request.remainingRaid
+      if (!rest) continue
+      let ransomed = rest.ransomed
+      for (const target of rest.targets) {
+        const landing = resolveBotRaidTarget(after,rest,target,roll,data)
+        ransomed ||= Boolean(landing.ransomed)
+        if (landing.battle) fight(landing.battle)
+      }
+      if (rest.feat === 'Ransom' && !ransomed && ['feat','limitedFeat'].includes(option)) {
+        option = option === 'limitedFeat' ? 'limited' : 'command'
+        description = 'Raid'
+      }
+    }
+  }
   function saxonFollowUp() {
     lastSpace = ''
     let accepted = false
@@ -9867,7 +9893,7 @@ function replayAction(state,job,answers=[]) {
         raid.state.rng = after.rng
         Object.assign(after,raid.state)
         data.push(raid.description,...raid.notes)
-        for (const config of raid.requests) fight(config)
+        fightRequests(raid.requests)
       }
     }
     if (accepted) {
@@ -9881,7 +9907,7 @@ function replayAction(state,job,answers=[]) {
     if (job.requests) {
       if (job.inviteBeforeIntercept) reply({stage:'Invite',title:'Place the Foederati before Intercept',detail:job.inviteBeforeIntercept,
         confirmLabel:'Continue to Intercept',options:[{value:'ready',label:'Ready'}],defaultValue:'ready'})
-      for (const config of job.requests) fight(config)
+      fightRequests(job.requests)
     } else if (job.option === 'event' && job.operation.grant) {
       const grant = grantOperation(after,job.id,job.faction,job.side,job.operation.input,job.operation.restriction)
       if (grant?.owner && !isHumanFaction(after,grant.owner)) {
@@ -9894,7 +9920,7 @@ function replayAction(state,job,answers=[]) {
           Object.assign(after,plan.base,{rng})
           if (plan.steps) data.push(...plan.steps)
           else if (plan.description) data.push(eventStep(plan.description))
-          for (const config of plan.requests) fight(config)
+          fightRequests(plan.requests)
           afterRaid = plan.afterRaid ?? afterRaid
         } else {
           const note = runGrantedEvent(after,job.id,job.faction,job.side,{...job.operation,rows:[],featRows:[]},roll,fight,reply)
@@ -9925,7 +9951,7 @@ function replayAction(state,job,answers=[]) {
     ensure(index === answers.length,'Tactical choices no longer match the saved campaign.')
     const steps = data.filter(Boolean)
     const detail = steps.map(stepText).join(' ')
-    if (job.kind === 'action') finishAction(after,job.option,job.description,detail.slice(0,2940),dice,overrides,battles)
+    if (job.kind === 'action') finishAction(after,option,description,detail.slice(0,2940),dice,overrides,battles)
     if (job.kind === 'sample') log(after,'Sample Battle',detail.slice(0,2940),dice,battles)
     return {after,dice,detail,battles,steps}
   } catch (error) {
@@ -9939,7 +9965,8 @@ Object.assign(modules["action-resolution"],{replayAction})
 ;
 (() => {
 const { BY_NAME, FACTIONS, SCHEMA, VERSION } = modules["data"]
-const { ensure, inRange, opening } = modules["position"]
+const { ensure, inRange, isHumanFaction, opening } = modules["position"]
+const { validSaxonRaidTargets } = modules["grants"]
 const { validBattleCalculations, validateSave } = modules["sequence"]
 const STORAGE_KEY = 'pendragon-solo.barbarian-conspiracy'
 const HISTORY_LIMIT = 10
@@ -9965,8 +9992,14 @@ function rewind(session, direction) {
 const serialize = session => JSON.stringify({ app:'pendragon-solo', schema:SCHEMA, version:VERSION, session })
 function needsNewChoices(version,game,job) {
   if (version === VERSION) return false
-  if (!['1.0.1','1.0.2'].includes(version)) return true
+  if (!['1.0.1','1.0.2','1.0.3'].includes(version)) return true
   const operation = job.operation
+  const raidChanged = request => request && (request.ravage || request.noAssault || ['Raid','Deep Raid','Ravage'].includes(request.source) || raidChanged(request.ifDeclined))
+  if (job.requests?.some(raidChanged) || job.afterRaid?.type === 'conspiratio-barbarica' || job.id === 73 ||
+      operation?.feat === 'Ravage' || operation?.input?.grantFeat === 'Ravage' ||
+      operation?.grant && ['x/Raid','s/Raid'].includes(operation.input?.grant) &&
+      !isHumanFaction(job.origin ?? game,operation.input.grant[0])) return true
+  if (version === '1.0.3') return false
   const changedBattle = request => request && (request.surprise || request.source === 'Intercept' || changedBattle(request.ifDeclined))
   if (job.requests?.some(changedBattle) || job.decision?.rule === '§8.8.1' || operation?.feat === 'Surprise' ||
       operation?.input?.grantFeat === 'Surprise' || operation?.input?.grant === 'd/Intercept' ||
@@ -9975,6 +10008,15 @@ function needsNewChoices(version,game,job) {
   if (job.requests) return job.kind === 'action' && /Invite|Ransom/.test(job.description || '')
   if (operation?.feat === 'Settle' || operation?.input?.grantFeat === 'Settle') return true
   return (job.origin ?? game).markers[68]?.side === 'shaded' && (operation?.grant || operation?.command === 'Raid' && operation.faction === 's')
+}
+function validRemainingRaid(raid) {
+  return raid && ['x','s'].includes(raid.faction) && [null,'Surprise',raid.faction==='x'?'Ravage':'Ransom'].includes(raid.feat) &&
+    typeof raid.ransomed === 'boolean' && typeof raid.forceRaidBattle === 'boolean' &&
+    Array.isArray(raid.targets) && inRange(raid.targets.length,1,4) &&
+    raid.targets.every(target=>target && Object.hasOwn(BY_NAME,target.name) && inRange(target.dice,1,3) &&
+      typeof target.route?.via === 'string' && target.route.via.length < 120 && inRange(target.route.minus,-30,60) &&
+      (!target.fromNiall || raid.faction==='s' && inRange(target.fromNiall,1,30))) &&
+    new Set(raid.targets.map(target=>target.name)).size === raid.targets.length
 }
 function parseSave(text) {
   const data = JSON.parse(text)
@@ -9998,22 +10040,31 @@ function parseSave(text) {
     if (battle !== undefined) {
       const { job, answers } = battle
       ensure(job && ['action','sample','staged'].includes(job.kind) && typeof job.label === 'string' &&
-        Array.isArray(answers) && answers.length <= 2500 && answers.every(answer => typeof answer === 'string' && answer.length < 80),
+        Array.isArray(answers) && answers.length <= 2500 && answers.every(answer => typeof answer === 'string' && answer.length < 80 ||
+          (job.afterRaid?.type === 'conspiratio-barbarica' || job.id === 73) && validSaxonRaidTargets(answer)),
       'Invalid pending tactical choices.')
       if (job.origin) validateSave(job.origin,{draft:job.kind === 'staged'})
       if (job.requests) ensure(Array.isArray(job.requests) && job.requests.length < 70 && job.requests.every(request =>
-        Object.hasOwn(BY_NAME,request.name) && FACTIONS.includes(request.attacker) && FACTIONS.includes(request.defender)),
+        Object.hasOwn(BY_NAME,request.name) && FACTIONS.includes(request.attacker) && FACTIONS.includes(request.defender) &&
+        (request.remainingRaid === undefined || validRemainingRaid(request.remainingRaid))),
       'Invalid pending Battle spaces.')
       if (job.steps !== undefined) ensure(Array.isArray(job.steps) && job.steps.every(step => typeof step === 'string' ||
         ['Invite','Intercept movement'].includes(step?.heading) && Array.isArray(step.lines) && step.lines.every(line => typeof line === 'string')),'Invalid action summary.')
       if (job.inviteBeforeIntercept !== undefined) ensure(typeof job.inviteBeforeIntercept === 'string','Invalid Invite instructions.')
 
+      if (battle.raidDraft !== undefined) {
+        const draft = battle.raidDraft
+        ensure(draft && typeof draft === 'object' && !Array.isArray(draft) && Object.entries(draft).every(([key,value]) =>
+          key === 'rows' ? inRange(value,1,4) : /^rows[0-3]-(space|route|via|tactic)$/.test(key) &&
+          (typeof value === 'boolean' || typeof value === 'string' && value.length < 80)),'Invalid free Raid target draft.')
+      }
       if (needsNewChoices(data.version,candidate.game,job)) {
         // The updated rules can change the sequence of tactical choices.
         // Replan prepared bot actions and retain human command inputs.
         if (job.kind === 'action' && job.requests) delete work.input.battle
         else battle.answers = []
         delete battle.countDraft
+        delete battle.raidDraft
       } else if (battle.countDraft !== undefined) {
         const draft = battle.countDraft
         ensure(draft?.index === answers.length && Array.isArray(draft.values) && draft.values.length > 0 &&
@@ -10913,28 +10964,33 @@ function actionSelections(game,faction,input) {
   const spec = option !== 'event' && option !== 'pass' && (!featOption(option) || feat) ? commandSpec(game,faction,command,feat,option,input) : null
   return { option,command,feat,feats,side,sides,event,grant,spec }
 }
+function currentTargetForm() {
+  if (dialogView === 'saxon-raid') return {input:session.work.input.battle.raidDraft,operation:dialogData.spec,board:dialogData.board,saxonRaid:dialogData}
+  const input = session.work.input
+  const choice = actionSelections(state(),activeFaction(state()),input)
+  return {input,operation:choice.grant?.spec ?? choice.spec,board:workBoard()}
+}
 function targetMap(name) {
-  const input = session.work?.input
+  const {input,operation,board,saxonRaid} = currentTargetForm()
   const match = /^(rows|feats)(\d+)-(space|origin|destination)$/.exec(name)
   ensure(input && match,'This map target is no longer available.')
-  const game = state()
-  const choice = actionSelections(game,activeFaction(game),input)
-  const operation = choice.grant?.spec ?? choice.spec
   const rows = match[1] === 'rows' ? operation : operation?.featFields
   const spec = rows && operationRowFields(rows,match[1]+match[2]+'-',input).find(field => field.key === match[3])
   const targets = new Set(spec?.options.map(([key]) => key).filter(key => Object.hasOwn(BY_NAME,key)))
   ensure(targets.size,'No spaces are available for this target.')
   const scrollTop = dialog.scrollTop
-  modal(clean(spec.label),renderMap(workBoard(),targets),button('Back to action','map-back','ghost'),'target-map',{name,targets,scrollTop})
+  modal(clean(spec.label),renderMap(board,targets),button('Back to action','map-back','ghost'),'target-map',{name,targets,scrollTop,saxonRaid})
   dialog.scrollTop = 0
 }
 function returnFromTargetMap(value) {
-  const {name,targets,scrollTop} = dialogData
+  const {name,targets,scrollTop,saxonRaid} = dialogData
   if (value !== undefined) {
     ensure(targets.has(value),'Choose an available space.')
-    changeWork('action',name,value)
+    if (saxonRaid) session.work.input.battle.raidDraft[name] = value
+    else changeWork('action',name,value)
   }
-  actionDialog()
+  if (saxonRaid) saxonRaidForm(saxonRaid)
+  else actionDialog()
   dialog.querySelector(`[name="${CSS.escape(name)}"]`)?.focus({preventScroll:true})
   dialog.scrollTop = scrollTop
 }
@@ -11110,6 +11166,14 @@ function raidSupplySummary({requested,available,shortfall},values) {
   return `<p>${requested} requested · ${available} from Available · ${reused} from donors</p>
     <p class="${reused > shortfall ? 'error' : 'muted'}">${status}</p>`
 }
+function saxonRaidForm({spec,board}) {
+  const input = session.work.input.battle.raidDraft ??= {}
+  modal('Saxon free Raid',`<form id="saxon-raid-form" class="stack">
+    ${repeatedFields(spec,'rows',input,'Target')}
+    <button class="btn primary" type="submit">Confirm Raid targets ${icon('arrow')}</button></form>`,
+    button('Previous choice','battle-back','ghost')+button('Close action','close','ghost'),'saxon-raid',{spec,board})
+  save()
+}
 function resumeBattle() {
   const record = session.work?.input.battle
   ensure(record,'Start a Battle to make tactical choices.')
@@ -11144,6 +11208,7 @@ function resumeBattle() {
     return
   }
   const {prompt} = result
+  if (prompt.raidSetup) return saxonRaidForm({spec:prompt.raidSetup,board:prompt.board})
   const supply = prompt.supply
   const values = record.countDraft?.values ?? counts?.map(() => 0)
   const actionChoice = !prompt.context && (prompt.stage.includes('Raid') || ['Conspiratio Barbarica','Niall’s box','Settle','Invite'].includes(prompt.stage))
@@ -11161,7 +11226,7 @@ function resumeBattle() {
     ${battlePosition(prompt.context)}
     <form id="battle-form" class="stack">
       ${supply ? `<div class="callout small" data-raid-supply aria-live="polite">${raidSupplySummary(supply,values)}</div>
-        <p class="small muted">Leave counts at zero to use only Available Raiders. Reuse takes unloaded Raiders first. Plunder on any reused Raiders goes off board.</p>
+        <p class="small muted">Raiders lost earlier in this Raid are already included in Available. Leave the counts at zero to use only those in Available. Reuse takes unloaded Raiders first. Plunder on any reused Raiders goes off board.</p>
         ${diceList(result.dice)}` : ''}
       ${choiceFields}
       <button class="btn primary" type="submit" ${supply && reusedRaiderCount(values) > supply.shortfall ? 'disabled' : ''}>${continueLabel} ${icon('arrow')}</button>
@@ -11174,7 +11239,14 @@ function resumeBattle() {
 }
 function previousTacticalChoice() {
   const record = session.work.input.battle
-  record.answers.pop()
+  const previous = record.answers.pop()
+  delete record.raidDraft
+  if (Array.isArray(previous)) {
+    record.raidDraft = {rows:previous.length}
+    previous.forEach((row,i) => {
+      for (const [key,value] of Object.entries(row)) record.raidDraft['rows'+i+'-'+key] = value
+    })
+  }
   delete record.countDraft
   save()
   resumeBattle()
@@ -11292,6 +11364,7 @@ function epochDialog() {
       (final && scenarioInfo(game).finalRecovery && game.imperium !== 'f' ? stilichoFields(game,input) : '')
   } else if (phase === 'Revenue') {
     form = '<p>Calculate Prestige, Resources, taxation, and Renown from the board and Imperium status.</p>'
+    if (game.tracks.dalRiada) form += '<p>Dal Riada (#59) counts toward Scotti victory only. Revenue comes from non-Foederati Scotti Settlements on the map (§6.5.5).</p>'
   } else if (phase === 'Recovery & Reset') {
     form = `<p>Recover Prosperity, clear Momentum and reset Eligibility. Event #${game.next} returns to play.</p>${game.deckMode === 'digital' ? '' : number('Newly revealed card','next',input.next,1,83,'required')}`+stilichoFields(game,input)
   } else {
@@ -11326,7 +11399,7 @@ function epochPreview() {
     }
     advanceEpoch(after,info,replacement)
   },dice)
-  if ((phase === 'Annona' || upkeep) && plan.after.log.at(-1)?.detail) plan.description = plan.after.log.at(-1).detail
+  if ((phase === 'Annona' || phase === 'Epoch Event' || upkeep) && plan.after.log.at(-1)?.detail) plan.description = plan.after.log.at(-1).detail
   plan.upkeep = upkeep
   showPreview(plan,'epoch')
 }
@@ -11552,13 +11625,12 @@ function handleAction(action,value) {
     }
     case 'row-add':
     case 'row-remove': {
-      const input = session.work.input
-      const choice = actionSelections(state(),activeFaction(state()),input)
-      const operation = choice.grant?.spec ?? choice.spec
+      const {input,operation,saxonRaid} = currentTargetForm()
       const spec = value === 'rows' ? operation : operation?.featFields
       input[value] = repeatCount(spec,value,input)+(action === 'row-add' ? 1 : -1)
       if (value === 'rows' && Number(input.featTiming) >= input.rows) input.featTiming = 'after'
-      actionDialog()
+      if (saxonRaid) saxonRaidForm(saxonRaid)
+      else actionDialog()
       return
     }
     case 'action-back': actionDialog(); return
@@ -11747,6 +11819,12 @@ document.addEventListener('change',async event => {
       if (advanced && refocused?.closest('details')) refocused.closest('details').open = true
       refocused?.focus({preventScroll:true})
     }
+    if (target.form?.id === 'saxon-raid-form' && target.dataset.refresh) {
+      const scrollTop = dialog.scrollTop
+      saxonRaidForm(dialogData)
+      dialog.querySelector('[name="'+CSS.escape(target.name)+'"]')?.focus({preventScroll:true})
+      dialog.scrollTop = scrollTop
+    }
     if (target.form?.id === 'action-form' && (target.dataset.refresh || ['option','command','feat','side','grant','grantFeat','method','tradeAll'].includes(target.name) || (session.work.input.option === 'event' && target.tagName === 'SELECT' && !/^(eligible|event-recycle-|(rows|feats)\d+-)/.test(target.name)))) {
       if (['option','command','feat','side','grant','grantFeat'].includes(target.name)) {
         for (const key of Object.keys(session.work.input)) if (key.startsWith('rows') || key.startsWith('feats')) delete session.work.input[key]
@@ -11775,6 +11853,11 @@ document.addEventListener('input',event => {
   if (!form || !target.name) return
   try {
     if (form.id === 'journal-filters') { updateJournal(form); return }
+    if (form.id === 'saxon-raid-form') {
+      session.work.input.battle.raidDraft[target.name] = target.type === 'checkbox' && !target.checked ? '' : target.value
+      save()
+      return
+    }
     if (form.id === 'battle-form' && target.name === 'piece-count') {
       const record = session.work.input.battle
       const index = dialogData?.countIndex
@@ -11814,16 +11897,20 @@ document.addEventListener('submit',event => {
     if (form.id === 'new-form') {
       reviewNewCampaign(Object.fromEntries(new FormData(form)))
     }
-    if (form.id === 'battle-form') {
+    if (form.id === 'battle-form' || form.id === 'saxon-raid-form') {
       const record = session.work.input.battle
-      const {answers,countDraft} = record
+      const {answers,countDraft,raidDraft} = record
       const input = new FormData(form)
+      const answer = form.id === 'saxon-raid-form' ? collectRows(dialogData.spec,'rows',Object.assign(raidDraft,Object.fromEntries(input))) :
+        input.has('piece-count') ? input.getAll('piece-count').join(',') : input.get('answer')
       delete record.countDraft
-      answers.push(input.has('piece-count') ? input.getAll('piece-count').join(',') : input.get('answer'))
+      delete record.raidDraft
+      answers.push(answer)
       try { resumeBattle(); save() }
       catch (error) {
         answers.pop()
         if (countDraft) record.countDraft = countDraft
+        if (raidDraft) record.raidDraft = raidDraft
         throw error
       }
     }

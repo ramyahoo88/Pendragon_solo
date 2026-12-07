@@ -258,9 +258,9 @@ test('Sample opening executes Trade, Dux Pass, and deterministic Scotti Raid thr
   assert.deepEqual(first,proposeBot(dux.after))
   assert.equal(first.title,'Raid + Ransom')
   assert.equal(boardTotals(dux.after).total,80)
-  assert.equal(boardTotals(first.after).total,73)
-  assert.equal(boardTotals(first.after).plunder,7)
-  assert.equal(first.after.tracks.s,8)
+  assert.equal(boardTotals(first.after).total,72)
+  assert.equal(boardTotals(first.after).plunder,8)
+  assert.equal(first.after.tracks.s,6)
   const session = fresh(dux.after)
   push(session,first.title,first.after)
   const reopened = parseSave(serialize(session))
@@ -268,7 +268,7 @@ test('Sample opening executes Trade, Dux Pass, and deterministic Scotti Raid thr
   assert.equal(rewind(reopened,'undo'),true)
   assert.equal(boardTotals(reopened.game).total,80)
   assert.equal(rewind(reopened,'redo'),true)
-  assert.equal(boardTotals(reopened.game).total,73)
+  assert.equal(boardTotals(reopened.game).total,72)
 })
 
 test('Pending edits survive JSON round-trip and invalid live stocks cannot commit',() => {

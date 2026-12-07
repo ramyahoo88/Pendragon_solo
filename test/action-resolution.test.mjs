@@ -176,7 +176,7 @@ test('declaring Saxons ineligible on #73 lasts through the postponed Event',() =
   startCards(state,22,5)
   declarePivotal(state,'s')
   const job = {kind:'action',option:'event',description:'Conspiratio Barbarica',requests:[],afterRaid:{type:'conspiratio-barbarica'}}
-  const answers = ['','Durotriges']
+  const answers = ['',[{space:'Durotriges'}]]
   for (let i=0;i<25;i++) {
     const result = replayAction(state,job,answers)
     if (result.prompt) { answers.push(result.prompt.defaultValue); continue }

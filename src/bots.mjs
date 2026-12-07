@@ -6,7 +6,7 @@ import { botEventInput, eventBattleRequests, eventChoices, eventSides, rivalCaes
 import { hasEventEffect, selectBotEventInput } from './event-policy.mjs'
 import { grantRule, setGrantMarkers } from './grants.mjs'
 import { civitatesMusterCapacity, runCommand, runCommandFeat, settleSpaceLimit } from './commands.mjs'
-import { botForcesRaidBattle, interceptMoveText, raidBonusPlunder, raidResponders } from './operations.mjs'
+import { botForcesRaidBattle, currentRaidReduction, interceptMoveText, raidBonusPlunder, raidResponders } from './operations.mjs'
 import { addProsperity, availability, boardTotals, changeTrack, clone, control, countStrongholds, duxFunds, friendlyControl, goldAvailable, hasStronghold, isFragmentation, loaded, makeRoller as positionRoller, moveUnits, on, piecesByOwner, plunderTo, preemption, removeProsperity, scores, spendCivitates, spendDux, sum, toOwner, totalProsperity } from './position.mjs'
 import { actionOptions, activeFaction, finishAction, isPivotalCard, pivotalOptions, resolveImperium } from './sequence.mjs'
 
@@ -1636,12 +1636,12 @@ function raidRoutes(state,faction) {
       const waters = faction === 'x' && sea === 'sept' && effectiveMarker(state,37,'shaded') ? ['sept','germ'] : [sea]
       const defended = [...new Set(waters.filter(selected => state.seas[selected]).flatMap(selected => coasts[selected]))]
       const minus = patrol(defended) + raidDefenceModifier(state,faction,name,sea,false)
-      return { via:SEAS[sea], minus, sea }
+      return { key:sea, via:SEAS[sea], minus, sea }
     })
-    if (base.some(r => r.name === name || region.adj.includes(r.name))) crossing.push({via:'Local Settlement',minus:raidDefenceModifier(state,faction,name,null,true)})
+    if (base.some(r => r.name === name || region.adj.includes(r.name))) crossing.push({key:'land',via:'Local Settlement',minus:raidDefenceModifier(state,faction,name,null,true)})
     if (faction === 's' && ['Novantae','Votadini'].includes(name)) {
       const wall = effectiveMarker(state,69,'shaded') ? 0 : fortsIn(state,['Carvetii','Textoverdi'])
-      crossing.push({via:'Caledonia',minus:wall + raidDefenceModifier(state,faction,name,null,true)})
+      crossing.push({key:'wall',via:'Caledonia',minus:wall + raidDefenceModifier(state,faction,name,null,true)})
     }
     if (crossing.length) direct[name] = crossing.sort((a,b) => a.minus-b.minus)[0]
   }
@@ -1762,6 +1762,66 @@ function raidRequest(state,faction,target,arrived,loadedOnArrival,feat,standingC
   }
   return sorted.map(({defender}) => buildRequest(defender)).find(request => guaranteedRaidAssault(state,request)) || null
 }
+// Resolve one committed Raid target against the board left by the preceding Battle.
+export function resolveBotRaidTarget(state,raid,target,roll,notes) {
+  const {faction,feat,forceRaidBattle} = raid
+  const {name,route,dice} = target
+  const raider = faction+'r'
+  const other = faction === 's' ? 'x' : 's'
+  const rolls = Array.from({length:dice},() => roll(4,'Raid · '+name))
+  const minus = route.key ? currentRaidReduction(state,faction,name,feat,route) : route.minus
+  const potential = Math.max(0,sum(rolls)-minus)
+  const normal = Math.min(availability(state)[raider],potential)
+  const result = {rolls,potential}
+  notes.push(`${name} · ${route.via}, ${dice}D4 (${rolls.join('+')})${minus ? ` adjusted by ${-minus}` : ''} · ${normal} ${normal === 1 ? 'Raider' : 'Raiders'} from Available.`)
+  const space = state.land[name]
+  if (!space) {
+    state.tracks.niall += normal
+    notes.push(`Hold ${normal} Scotti Raiders in Niall’s box.`)
+    return result
+  }
+  const extra = target.fromNiall || 0
+  const arriving = normal+extra
+  if (!arriving) return result
+  state.tracks.niall -= extra
+  const oldCargo = loaded(space,raider)
+  const startingControl = control(state,name)
+  space.units[raider][0] += arriving
+  const tentative = route.deep ? raidRequest(state,faction,target,arriving,0,feat,startingControl) : null
+  if (tentative?.afterDeepRaid) {
+    notes.push(`${name}: ${arriving} land. Resolve Deep Raid reactions before Plunder.`)
+    result.battle = tentative
+    return result
+  }
+  const limit = target.ravaging ? arriving : Math.min(arriving,space.pop)
+  const basePlunder = plunderTo(space,raider,limit)
+  const taken = basePlunder+raidBonusPlunder(state,name,faction,startingControl,arriving-basePlunder)
+  if (startingControl === other) changeTrack(state,other,-taken)
+  notes.push(`${name}: ${arriving} land and take ${taken} Plunder.`)
+  if (target.ravaging && roll(6,'Ravage · '+name) >= 4 && space.pop) {
+    space.pop--
+    state.tracks.refugees = Math.min(4,state.tracks.refugees+1)
+    notes.push(`${name} loses one Population to Ravage.`)
+  }
+  if (feat === 'Ransom') {
+    const payer = ransomPayer(state,name)
+    if (payer) {
+      result.ransomed = true
+      if (ransoms(state,name,roll)) {
+        changeTrack(state,payer,-1)
+        changeTrack(state,'s',1)
+      }
+    }
+  }
+  const newGold = loaded(space,raider)-oldCargo
+  const battle = forceRaidBattle && pickBest(battleEnemies(state,name,faction,'Raid').map(defender=>({
+    name,defender,rank:[raidExposure(state,name,faction,defender),...opponentRank(state,faction,defender)],
+  })),roll,'Mistborn · Battle opponent')
+  const request = battle ? {name,attacker:faction,defender:battle.defender,source:'Raid',attackers:{[raider]:[arriving,newGold]},trap:[raider],trapSide:'attacker'} :
+    raidRequest(state,faction,target,arriving,newGold,feat,startingControl)
+  if (request) result.battle = {...request,raidController:startingControl,raidedFaction:other,raidPlunder:newGold}
+  return result
+}
 export function planRaid(start,faction,roll,{oneSpace = false,allowedFeat = true,free = false,capOverride,diceOverride,onlyTargets,targetRank,forceRaidBattle=false} = {}) {
   const state = clone(start)
   const scotti = faction === 's'
@@ -1773,10 +1833,8 @@ export function planRaid(start,faction,roll,{oneSpace = false,allowedFeat = true
   const targets = []
   const notes = []
   const requests = []
-  const raider = faction+'r'
-  const other = scotti ? 'x' : 's'
   const usingNiall = scotti && effectiveMarker(state,68,'shaded')
-  let fromNiall = usingNiall ? state.tracks.niall : 0
+  const fromNiall = usingNiall ? state.tracks.niall : 0
   let budget = state.tracks[faction]
   const canRavage = allowedFeat && !scotti && Object.values(shieldsOf(start)).some(margin => margin >= -2)
   if (!Object.keys(direct).length || (!scotti && budget === 0 && !free)) return {targets,notes}
@@ -1802,7 +1860,7 @@ export function planRaid(start,faction,roll,{oneSpace = false,allowedFeat = true
         const deep = []
         for (const {name,terrain,adj} of REGIONS) {
           if (terrain === 'City' || direct[name] || friendlyControl(start,name,faction) || (scotti && totalProsperity(start.land[name]) <= enemyTroops(start,name,faction))) continue
-          const approaches = adj.filter(n => direct[n]).map(n => ({via:direct[n].via+' via '+n,minus:direct[n].minus,deep:true}))
+          const approaches = adj.filter(n => direct[n]).map(n => ({key:direct[n].key+'@'+n,via:direct[n].via+' via '+n,minus:direct[n].minus,deep:true}))
           const route = approaches.sort((a,b) => a.minus-b.minus)[0]
           if (route && raidAllowed(start,name,route,faction,big,mode)) deep.push({name,route,rank:rank(name,route)})
         }
@@ -1818,10 +1876,6 @@ export function planRaid(start,faction,roll,{oneSpace = false,allowedFeat = true
   }
   if (!targets.length) return {targets,notes}
   const main = targets.filter(target => state.land[target.name])
-  for (const target of targets) {
-    target.rolls = Array.from({length:target.dice},() => roll(4,'Raid · '+target.name))
-    target.potential = Math.max(0,sum(target.rolls)-target.route.minus)
-  }
   const ravage = canRavage ? ravageChoices(start,main,faction,roll) : []
   if (ravage.length) {
     feat = 'Ravage'
@@ -1838,61 +1892,23 @@ export function planRaid(start,faction,roll,{oneSpace = false,allowedFeat = true
   }
   // Fees come due before any Ransom or Plunder income.
   state.tracks[faction] = budget
-  const preRaidAvailability = availability(start)[raider]
-  let left = preRaidAvailability
-  if (allowedFeat && scotti && !feat && main.some((t,i) => (t.potential > 0 || (i === 0 && fromNiall)) && ransomPayer(state,t.name))) feat = 'Ransom'
-  for (const target of targets) {
-    const space = state.land[target.name]
-    const normal = Math.min(left,target.potential)
-    left -= normal
-    if (!space) {
-      state.tracks.niall += normal
-      notes.push(`Hold ${normal} Scotti Raiders in Niall’s box.`)
-      continue
-    }
-    const extra = target === main[0] ? fromNiall : 0
-    const arriving = normal+extra
-    if (!arriving) continue
-    if (extra) {
-      state.tracks.niall -= extra
-      fromNiall = 0
-    }
-    const oldCargo = loaded(space,raider)
-    const startingControl = control(start,target.name)
-    space.units[raider][0] += arriving
-    const tentative = target.route.deep ? raidRequest(state,faction,target,arriving,0,feat,startingControl) : null
-    if (tentative?.afterDeepRaid) {
-      requests.push(tentative)
-      notes.push(`${target.name}: ${arriving} land. Resolve Deep Raid reactions before Plunder.`)
-      continue
-    }
-    const limit = target.ravaging ? arriving : Math.min(arriving,space.pop)
-    const basePlunder = plunderTo(space,raider,limit)
-    const taken = basePlunder+raidBonusPlunder(state,target.name,faction,startingControl,arriving-basePlunder)
-    if (startingControl === other) changeTrack(state,other,-taken)
-    notes.push(`${target.name}: ${arriving} land and take ${taken} Plunder.`)
-    if (target.ravaging && roll(6,'Ravage · '+target.name) >= 4 && space.pop) {
-      space.pop--
-      state.tracks.refugees = Math.min(4,state.tracks.refugees+1)
-      notes.push(`${target.name} loses one Population to Ravage.`)
-    }
-    if (feat === 'Ransom') {
-      const payer = ransomPayer(state,target.name)
-      if (payer && ransoms(state,target.name,roll)) {
-        changeTrack(state,payer,-1)
-        changeTrack(state,'s',1)
-      }
-    }
-    const newGold = loaded(space,raider)-oldCargo
-    const battle = forceRaidBattle && pickBest(battleEnemies(state,target.name,faction,'Raid').map(defender=>({
-      name:target.name,defender,rank:[raidExposure(state,target.name,faction,defender),...opponentRank(state,faction,defender)],
-    })),roll,'Mistborn · Battle opponent')
-    const request = battle ? {name:target.name,attacker:faction,defender:battle.defender,source:'Raid',attackers:{[raider]:[arriving,newGold]},trap:[raider],trapSide:'attacker'} :
-      raidRequest(state,faction,target,arriving,newGold,feat,startingControl)
-    if (request) requests.push({...request,raidController:startingControl,raidedFaction:other,raidPlunder:newGold})
+  if (main.length && fromNiall) main[0].fromNiall = fromNiall
+  if (allowedFeat && scotti && !feat && main.some(target=>ransomPayer(state,target.name))) feat = 'Ransom'
+  const raid = {faction,feat,forceRaidBattle}
+  let ransomed = false
+  for (const [index,target] of targets.entries()) {
+    const landing = resolveBotRaidTarget(state,raid,target,roll,notes)
+    target.rolls = landing.rolls
+    target.potential = landing.potential
+    ransomed ||= Boolean(landing.ransomed)
+    if (!landing.battle) continue
+    const remaining = targets.slice(index+1)
+    if (remaining.length) landing.battle.remainingRaid = {...raid,targets:remaining,ransomed}
+    requests.push(landing.battle)
+    break
   }
-  const description = targets.map(target =>
-    `${target.name} · ${target.route.via}, ${target.dice}D4 (${target.rolls.join('+')})${target.route.minus ? ` adjusted by ${-target.route.minus}` : ''} · up to ${target.potential} Raiders`).join('; ')
+  if (feat === 'Ransom' && !ransomed && !requests[0]?.remainingRaid) feat = null
+  const description = 'Raid targets in order: '+targets.map(target=>target.name).join(', ')+'.'
   return {state,targets,feat,notes,description,requests}
 }
 

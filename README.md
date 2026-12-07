@@ -1,4 +1,4 @@
-# Pendragon Solo Companion v1.0.3
+# Pendragon Solo Companion v1.0.4
 
 Play a tabletop campaign of *Pendragon: The Fall of Roman Britain* from setup through final scoring. The companion tracks Britain, resolves Commands and Battles, and runs the four Non-player factions. Keep the physical deck and enter the two revealed card numbers, or let the digital deck handle card order and reveals.
 
@@ -26,7 +26,7 @@ cmp dist/index.html /tmp/pendragon-rebuild.html
 ## What to try
 
 - Choose **Try a sample Battle** from a fresh campaign for the fight at Corieltauvi. Check the units, Plunder, and Stronghold capacity beside the Withdrawal choice. Take the Comitates into Ratae or keep it in the field, then follow the result. Close or reload the app mid-action to resume with the same rolls.
-- Choose **Try a sample opening** for Civitates on #22, with #5 showing next. Choose **Command only**, use **Trade** with zero targets to collect in every Town space, and apply. Preview the Dux Pass and then the Scotti Raid. The seeded opening drops Prosperity from 80 to 73 and adds seven Plunder after applying the Raid.
+- Choose **Try a sample opening** for Civitates on #22, with #5 showing next. Choose **Command only**, use **Trade** with zero targets to collect in every Town space, and apply. Preview the Dux Pass and then the Scotti Raid. The seeded opening drops Prosperity from 80 to 72 and adds eight Plunder after applying the Raid.
 - Start a physical-deck game as Civitates with #57 Myrddin current and #22 next. Select a revealed card's title to read its effect. Preview the Scotti action to see the Command and Feat the bot selects for Myrddin. If a Battle needs your faction's tactics, the app asks for them before showing the result.
 - Open **Saves → New game** to select a scenario, seat, difficulty, and deck. Petty Tyrants applies Entropy during setup if you select Both Britons. The map and list show faction forces and Strongholds. **Choose on map** fills a Command target from its available spaces. Use the Board correction controls to match a physical position or record a tabletop ruling.
 - Open **Victory outlook** to see current margins and requirements. At the Victory phase the preview shows whether play continues or who wins before you apply it. Non-player previews show the applicable decision rule next to their recorded rolls.
@@ -83,6 +83,8 @@ In v1.0.1, the Raid timing tests cover both Barbarians, multiple targets, Event 
 In v1.0.2, Scotti can allocate Raiders from Niall’s box after each target rolls, including Raiders just added to the box. Settle offers its follow-up after conversion rolls. Unshaded #22 uses the printed random selection among equally eligible spaces. The action summary and Journal explain space-selection rolls. Invite shows the pieces, site and Foederati color before Intercept. Map selection returns to its place in the form, Deep Raid lists legal routes, and Board shows an editable Niall’s box while its Capability is active.
 
 In v1.0.3, Non-player defenders consider both successful and failed Coup de Main results before withdrawing against Surprise. Dux Intercept compares Raider removals across the battle spaces, including local allies and troops left at each origin. Movement instructions identify Cavalry, each nation’s red Foederati, and carried Plunder. Saves explains how to replay the same rolls.
+
+In v1.0.4, non-player Raids resolve landings and Battles one space at a time. Raiders removed in an earlier Battle return to Available before the next roll. Non-player defenders stay in the field when Ravage rules out a Saxon Assault, subject to Event tactics such as Cair Legion. Cutting the Ties places available Militia even at Autonomy with Civilian Dominance and lists their destinations. Human Saxons can choose all four free Raid targets on one screen during Conspiratio Barbarica.
 
 ## Cloudflare publication
 

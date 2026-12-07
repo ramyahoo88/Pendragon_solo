@@ -205,3 +205,41 @@ test('a nine-space Intercept can remove all 49 targeted Raiders using five paid 
   assert.equal(game.tracks.blue-plan.base.tracks.blue,10)
   validatePosition(plan.base)
 })
+
+test('Ravage keeps non-player Cavalry in the field while human defenders retain their Withdrawal choice',() => {
+  function position(seat) {
+    const game = opening(282929,{seat})
+    for (const land of Object.values(game.land)) land.units.cav = [0,0]
+    const space = game.land.Regni
+    for (const key of Object.keys(space.units)) space.units[key] = [0,0]
+    space.units.xr = [10,0]
+    space.units.cav = [2,0]
+    validatePosition(game)
+    return game
+  }
+  const battle = {name:'Regni',source:'Raid',attacker:'x',defender:'d'}
+  const ordinary = runBattle(position('x'),battle,()=>1,q=>q.defaultValue)
+  assert.ok(ordinary.tactics.some(line=>line.includes('Withdraw 2 to Anderida')))
+  for (const barred of [{ravage:true},{noAssault:true}]) {
+    const result = runBattle(position('x'),{...battle,...barred},()=>1,q=>q.defaultValue)
+    assert.ok(result.tactics.every(line=>!line.includes('Withdrawal')))
+    assert.equal(result.assaults.length,0)
+    assert.equal(result.attackerLosses,4)
+  }
+  const player = runBattle(position('d'),{...battle,ravage:true},()=>1,q=>q.stage==='Withdrawal' ? 'all-0' : q.defaultValue)
+  assert.ok(player.details.some(line=>line.includes('2 defending Units withdraw')))
+})
+
+test('shaded Dubglas River doubles the Cavalry needed to Intercept four Raiders in Cantiaci',() => {
+  for (const shaded of [false,true]) {
+    const game = interceptPosition()
+    for (const land of Object.values(game.land)) for (const key of ['sr','mil','cav']) land.units[key] = [0,0]
+    game.land.Regni.units.cav = [6,0]
+    game.land.Cantiaci.units.sr = [4,0]
+    if (shaded) game.markers[46] = {type:'capability',side:'shaded'}
+    const plan = proposeBot(game,ones)
+    assert.equal(plan.base.land.Cantiaci.units.cav[0],shaded ? 4 : 2)
+    assert.equal(battleForecast(plan.base,plan.requests[0]).defendingRaidersRemoved,4)
+    validatePosition(plan.base)
+  }
+})
