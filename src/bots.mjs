@@ -6,8 +6,8 @@ import { botEventInput, eventBattleRequests, eventChoices, eventSides, rivalCaes
 import { hasEventEffect, selectBotEventInput } from './event-policy.mjs'
 import { grantRule, setGrantMarkers } from './grants.mjs'
 import { civitatesMusterCapacity, runCommand, runCommandFeat, settleSpaceLimit } from './commands.mjs'
-import { botForcesRaidBattle, raidBonusPlunder, raidResponders } from './operations.mjs'
-import { addProsperity, availability, boardTotals, changeTrack, clone, control, countStrongholds, duxFunds, friendlyControl, goldAvailable, hasStronghold, isFragmentation, loaded, makeRoller as positionRoller, on, piecesByOwner, plunderTo, preemption, removeProsperity, scores, spendCivitates, spendDux, sum, toOwner, totalProsperity } from './position.mjs'
+import { botForcesRaidBattle, interceptMoveText, raidBonusPlunder, raidResponders } from './operations.mjs'
+import { addProsperity, availability, boardTotals, changeTrack, clone, control, countStrongholds, duxFunds, friendlyControl, goldAvailable, hasStronghold, isFragmentation, loaded, makeRoller as positionRoller, moveUnits, on, piecesByOwner, plunderTo, preemption, removeProsperity, scores, spendCivitates, spendDux, sum, toOwner, totalProsperity } from './position.mjs'
 import { actionOptions, activeFaction, finishAction, isPivotalCard, pivotalOptions, resolveImperium } from './sequence.mjs'
 
 export const makeRoller = positionRoller
@@ -1063,6 +1063,229 @@ function interceptReach(state,origin,target) {
   }
   return false
 }
+// Allocate original Dux Troops before resolving any Battles. A space can be
+// both an origin and a target, so score the whole position after each allocation.
+function interceptAllocation(state,targets,threshold,{free,blueConsent}) {
+  const budget = free ? Infinity : Math.floor(duxFunds(state,blueConsent)/2)
+  const mobile = ['dxw','dsw','cav']
+  const allowsSea = effectiveMarker(state,60,'unshaded')
+  const sources = []
+  for (const {name} of REGIONS) {
+    if (!budget || !duxFriendly(state,name)) continue
+    const land = state.land[name]
+    const troops = piecesByOwner(land,{strongholds:false,raiders:false})
+    const guards = Math.max(0,fortsIn(state,[name])-(isFragmentation(state) ? 0 : troops.c))
+    const limit = troops.d-guards
+    if (limit <= 0) continue
+    const routes = targets.flatMap(target => {
+      if (name === target.name) return []
+      if (interceptReach(state,name,target.name)) return [{to:target.name,sea:false}]
+      if (allowsSea && BY_NAME[name].seas.length && BY_NAME[target.name].seas.length) return [{to:target.name,sea:true}]
+      return []
+    })
+    if (routes.length) sources.push({name,limit,routes,units:Object.fromEntries(mobile.map(key => [key,[...land.units[key]]]))})
+  }
+  const departure = new Map(sources.map((source,index) => [source.name,index]))
+  const byName = new Map(targets.map(target => [target.name,target]))
+  const caches = new Map(targets.map(target => [target.name,new Map()]))
+  const forecastState = {...state,log:[]}
+  const composition = name => mobile.map(key => state.land[name].units[key].join(',')).join('/')
+  function assess(target) {
+    if (!mobile.some(key => on(state.land[target.name],key))) return [0,0]
+    const cache = caches.get(target.name)
+    const key = composition(target.name)
+    if (!cache.has(key)) {
+      const result = battleForecast(forecastState,{name:target.name,attacker:'d',defender:target.defender,source:'Intercept',retaliate:target.retaliate})
+      cache.set(key,[result.defendingRaidersRemoved,target.raiders])
+    }
+    return cache.get(key)
+  }
+  function transfer(from,to,groups) {
+    for (const [key,[count,load]] of Object.entries(groups)) moveUnits(state,from,to,key,count,load)
+  }
+  const cap = sum(targets.map(target => target.raiders))
+  // An optimistic field-strength bound assumes every participant strikes.
+  // The Battle engine still decides actual removals. One missing arrival
+  // implies at least one Raider survives, even if all other arrivals help.
+  function arrivalsNeeded(target) {
+    const land = state.land[target.name]
+    const dux = sum(mobile.map(key => on(land,key)))
+    const mustArrive = Number(dux === 0)
+    if (hasStronghold(land,[target.defender])) return mustArrive
+    const cross = Number(effectiveMarker(state,33,'unshaded'))
+    const militiaStrength = effectiveMarker(state,16,'shaded') ? 0 :
+      1+Number(effectiveMarker(state,16,'unshaded') || effectiveMarker(state,28,'unshaded'))+cross
+    const allies = isFragmentation(state) ? 0 : on(land,'mil')*militiaStrength+
+      on(land,'com')*(2+cross)+2*(on(land,'cxw')+on(land,'csw'))
+    const strength = 2*dux+cross*on(land,'cav')+allies
+    return Math.max(mustArrive,Math.ceil((target.raiders-strength)/(2+cross)))
+  }
+  // Get a feasible complete plan first, including splits from an already paid
+  // origin. The exact search can then discard any branch unable to improve it.
+  function firstPlan() {
+    const original = clone(sources)
+    const paid = new Set()
+    const moves = []
+    let usedSea = false
+    let moved = 0, red = 0
+    for (;;) {
+      let best
+      for (const source of original) {
+        if (!source.limit || !paid.has(source.name) && paid.size >= budget) continue
+        const local = byName.get(source.name)
+        const from = local ? assess(local) : [0,0]
+        for (const route of source.routes) {
+          if (route.sea && usedSea) continue
+          const target = byName.get(route.to)
+          const before = assess(target)
+          if (before[0] === target.raiders) continue
+          const groups = {}
+          let count = 0, reds = 0
+          for (const key of mobile) {
+            const [total,plunder] = source.units[key]
+            for (let n=0;n<total && count<source.limit;n++) {
+              const load = Number(n >= total-plunder)
+              const group = groups[key] ??= [0,0]
+              group[0]++
+              group[1] += load
+              count++
+              if (key !== 'cav') reds++
+              moveUnits(state,source.name,route.to,key,1,load)
+              const [after,engaged] = assess(target)
+              const [remaining,stillEngaged] = local ? assess(local) : [0,0]
+              const net = after-before[0]+remaining-from[0]
+              const extra = engaged-before[1]+stillEngaged-from[1]
+              const rank = [net,extra,Number(paid.has(source.name)), -count,-source.routes.length,reds,source.limit]
+              if ((net > 0 || net === 0 && extra > 0) && (!best || precedence(rank,best.rank) < 0)) {
+                best = {source,route,groups:clone(groups),count,reds,rank}
+              }
+            }
+          }
+          transfer(route.to,source.name,groups)
+        }
+      }
+      if (!best) break
+      const {source,route,groups,count,reds} = best
+      transfer(source.name,route.to,groups)
+      for (const [key,[n,load]] of Object.entries(groups)) {
+        source.units[key][0] -= n
+        source.units[key][1] -= load
+      }
+      source.limit -= count
+      paid.add(source.name)
+      moved += count
+      red += reds
+      usedSea ||= route.sea
+      moves.push({from:source.name,to:route.to,groups,bySea:route.sea})
+    }
+    const results = targets.map(assess)
+    const engaged = sum(results.map(pair => pair[1]))
+    const rank = [+Boolean(engaged > threshold),sum(results.map(pair => pair[0])),engaged,-paid.size,-moved,red]
+    for (const move of [...moves].reverse()) transfer(move.to,move.from,move.groups)
+    return {rank,moves}
+  }
+  // Only still-reachable spaces can improve. Once a plan attains this upper
+  // bound, additional origins or additional pieces cannot improve that plan.
+  const reachable = Array.from({length:sources.length+1},()=>new Set())
+  for (let i=sources.length-1;i>=0;i--) {
+    reachable[i] = new Set([...reachable[i+1],...sources[i].routes.map(route => route.to)])
+    if (byName.has(sources[i].name)) reachable[i].add(sources[i].name)
+  }
+  const moves = []
+  const memo = new Map()
+  const initial = firstPlan()
+  let bestRank = initial.rank
+  const byOrigin = new Map([[initial.moves[0]?.from ?? '',initial.moves]])
+  function search(index,origins,moved,red,seaUsed) {
+    let removed = 0, engaged = 0, maxRemoved = 0, maxEngaged = 0
+    for (const target of targets) {
+      const [losses,count] = assess(target)
+      removed += losses
+      engaged += count
+      const canChange = origins < budget && reachable[index].has(target.name)
+      maxRemoved += canChange ? target.raiders : losses
+      maxEngaged += canChange ? target.raiders : count
+    }
+    const rank = [Number(engaged > threshold),removed,engaged,-origins,-moved,red]
+    const compared = bestRank ? precedence(rank,bestRank) : -1
+    if (compared < 0) {
+      bestRank = rank
+      byOrigin.clear()
+    }
+    const firstOrigin = moves[0]?.from ?? ''
+    if (compared <= 0 && !byOrigin.has(firstOrigin)) byOrigin.set(firstOrigin,clone(moves))
+    if (index === sources.length || origins >= budget) return
+    const needs = Object.fromEntries(targets.map(target => [target.name,arrivalsNeeded(target)]))
+    const missing = sum(Object.values(needs))
+    const supplies = sources.slice(index).map(source => Math.min(source.limit,
+      sum(source.routes.filter(route => !route.sea || !seaUsed).map(route => needs[route.to])))).sort((a,b) => b-a)
+    const capacity = sum(supplies.slice(0,budget-origins))
+    maxRemoved = Math.min(maxRemoved,cap-Math.max(0,missing-capacity))
+    // Any as-yet unexplored plan must use at least one further origin and piece.
+    const ceiling = [Number(maxEngaged > threshold),maxRemoved,maxEngaged,-origins-1,-moved-1,red+1]
+    if (precedence(ceiling,bestRank) > 0) return
+    if (maxRemoved === bestRank[1] && maxEngaged === bestRank[2]) {
+      const needed = Math.max(0,missing-(cap-maxRemoved))
+      let more = 0, available = 0
+      while (available < needed && more < supplies.length) available += supplies[more++]
+      if (origins+more > -bestRank[3] || origins+more === -bestRank[3] && moved+needed > -bestRank[4]) return
+    }
+    const key = [index,firstOrigin,seaUsed,...targets.map(target => composition(target.name))].join('|')
+    const cost = [-origins,-moved,red]
+    if (memo.has(key) && precedence(memo.get(key),cost) <= 0) return
+    memo.set(key,cost)
+    const source = sources[index]
+    search(index+1,origins,moved,red,seaUsed)
+    const redAvailable = source.units.dxw[0]+source.units.dsw[0]
+    const routes = source.routes.filter(route => !route.sea || !seaUsed)
+    if (!routes.length) return
+    for (let count=1;count<=source.limit;count++) {
+      const reds = Math.min(count,redAvailable)
+      // Bound an entire group before trying different destinations or nations.
+      if (precedence([ceiling[0],maxRemoved,maxEngaged,-origins-1,-moved-count,red+reds],bestRank) > 0) break
+      for (let saxons=Math.max(0,reds-source.units.dsw[0]);saxons<=Math.min(reds,source.units.dxw[0]);saxons++) {
+        const counts = [saxons,reds-saxons,count-reds]
+        const tokens = mobile.flatMap((key,k) => Array.from({length:counts[k]},(_,n) => ({
+          key,cargo:Number(n >= source.units[key][0]-source.units[key][1]),
+        })))
+        const groups = routes.map(() => ({}))
+        function distribute(n,firstRoute,seaRoute) {
+          if (n === tokens.length) {
+            const before = moves.length
+            routes.forEach((route,i) => {
+              if (Object.keys(groups[i]).length) moves.push({from:source.name,to:route.to,bySea:route.sea,groups:groups[i]})
+            })
+            search(index+1,origins+1,moved+count,red+reds,seaUsed || seaRoute >= 0)
+            moves.length = before
+            return
+          }
+          const {key,cargo} = tokens[n]
+          const equivalent = tokens[n+1]?.key === key && tokens[n+1].cargo === cargo
+          for (let i=firstRoute;i<routes.length;i++) {
+            const route = routes[i]
+            if (route.sea && seaRoute >= 0 && seaRoute !== i) continue
+            // With every original Troop at this target already allocated, an
+            // extra arrival cannot improve on removing all its Raiders.
+            const target = byName.get(route.to)
+            if ((departure.get(route.to) ?? -1) < index && assess(target)[0] === target.raiders) continue
+            const group = groups[i][key] ??= [0,0]
+            group[0]++
+            group[1] += cargo
+            moveUnits(state,source.name,route.to,key,1,cargo)
+            distribute(n+1,equivalent ? i : 0,route.sea ? i : seaRoute)
+            moveUnits(state,route.to,source.name,key,1,cargo)
+            group[0]--
+            group[1] -= cargo
+            if (!group[0]) delete groups[i][key]
+          }
+        }
+        distribute(0,0,-1)
+      }
+    }
+  }
+  search(0,0,0,0,false)
+  return {rank:bestRank,byOrigin,targets}
+}
 function planDuxIntercept(start,roll,{oneSpace,allowedFeat,blueConsent,free=false}) {
   const potential = REGIONS.filter(({name}) => duxFriendly(start,name) &&
     (on(start.land[name],'xr') || on(start.land[name],'sr'))).map(r => r.name)
@@ -1090,16 +1313,6 @@ function planDuxIntercept(start,roll,{oneSpace,allowedFeat,blueConsent,free=fals
       }
     }
   }
-  const ready = Object.fromEntries(REGIONS.filter(({name}) => duxFriendly(draft,name)).map(({name}) => {
-    const troops = piecesByOwner(draft.land[name],{strongholds:false,raiders:false})
-    const ownTroops = troops.d
-    const reserve = Math.max(0,fortsIn(draft,[name])-(isFragmentation(draft) ? 0 : troops.c))
-    return [name,{remaining:Math.max(0,ownTroops-reserve),groups:Object.fromEntries(duxGroups.map(key => [key,on(draft.land[name],key)]))}]
-  }))
-  const usedOrigins = new Set()
-  const requests = []
-  let moved = false
-  let seaUsed = false
   const ordered = []
   const strongest = choices.filter(item => !choices.some(other => other.name === item.name && other.raiders > item.raiders))
   while (strongest.length) {
@@ -1109,54 +1322,35 @@ function planDuxIntercept(start,roll,{oneSpace,allowedFeat,blueConsent,free=fals
     ordered.push(target)
     for (let index = strongest.length-1;index >= 0;index--) if (strongest[index].name === target.name) strongest.splice(index,1)
   }
-  if (oneSpace) ordered.splice(1)
-  for (const target of ordered) {
-    const {name,defender,raiders} = target
-    const local = draft.land[name]
-    let needed = Math.max(1,Math.ceil(raiders / 2))-sum(duxGroups.map(key => on(local,key)))
-    while (needed > 0) {
-      const affordable = free || duxFunds(draft,blueConsent) >= 2
-      const eligible = Object.entries(ready).flatMap(([origin,moving]) => {
-        if (origin === name || !affordable && !usedOrigins.has(origin) || moving.remaining <= 0) return []
-        const byLand = interceptReach(start,origin,name)
-        const bySea = !byLand && !seaUsed && effectiveMarker(start,60,'unshaded') && BY_NAME[origin].seas.length && BY_NAME[name].seas.length
-        return byLand || bySea ? [{name:origin,moving,bySea,rank:[+usedOrigins.has(origin),moving.remaining,sum(['dxw','dsw'].map(key => moving.groups[key]))]}] : []
-      })
-      const pick = pickBest(eligible,roll,'Dux Intercept origin')
-      if (!pick) break
-      if (!usedOrigins.has(pick.name)) {
-        if (!free) spendDux(draft,2,blueConsent)
-        usedOrigins.add(pick.name)
-      }
-      let number = 0
-      for (const key of ['dxw','dsw','cav']) {
-        const n = Math.min(needed,pick.moving.remaining,pick.moving.groups[key],on(draft.land[pick.name],key))
-        if (!n) continue
-        shiftUnits(draft,pick.name,name,key,n)
-        pick.moving.remaining -= n
-        pick.moving.groups[key] -= n
-        needed -= n
-        number += n
-      }
-      if (!number) break
-      moved = true
-      seaUsed ||= Boolean(pick.bySea)
-      notes.push(`${pick.name} → ${name} · ${number} Intercepting Troops${pick.bySea ? ' by sea' : ''}`)
-    }
-    if (!duxGroups.some(key => on(local,key))) continue
-    const isRetaliation = retaliate?.name === name && retaliate.defender === defender
-    const request = {name,attacker:'d',defender,source:'Intercept',...(isRetaliation ? {retaliate:true} : {})}
-    if (isRetaliation) feat = 'Retaliate'
-    requests.push(request)
+  for (const target of ordered) target.retaliate = retaliate?.name === target.name && retaliate.defender === target.defender
+  const plans = (oneSpace ? ordered.map(target => [target]) : [ordered]).map(targets =>
+    interceptAllocation(draft,targets,threshold,{free,blueConsent}))
+  const plan = pickBest(plans.map(plan => ({...plan,name:plan.targets[0].name})),roll,'Dux Intercept space')
+  if (!plan.rank[0]) return null
+  const origins = new Set()
+  const movements = []
+  const firstOrigin = chooseSpace([...plan.byOrigin.keys()],roll,'Dux Intercept origin')
+  for (const {from,to,groups,bySea} of plan.byOrigin.get(firstOrigin)) {
+    if (!free && !origins.has(from)) spendDux(draft,2,blueConsent)
+    origins.add(from)
+    for (const [key,[count,plunder]] of Object.entries(groups)) moveUnits(draft,from,to,key,count,plunder)
+    movements.push(interceptMoveText(from,to,groups,bySea))
   }
-  // An origin may also be a planned target. Check the final position after all moves.
-  const battles = requests.filter(({name}) => duxGroups.some(key => on(draft.land[name],key)))
-  if (feat === 'Retaliate' && !battles.some(request => request.retaliate)) feat = null
-  const engagements = sum(battles.map(({name,defender}) => on(draft.land[name],defender+'r')))
-  for (const {name,defender} of battles) notes.push(`${name} · engage ${on(draft.land[name],defender+'r')} ${NAMES[defender]} Raiders`)
-  if (engagements <= threshold) return null
+  notes.push(...movements)
+  const battles = []
+  for (const {name,defender,raiders,retaliate} of plan.targets) {
+    if (!duxGroups.some(key => on(draft.land[name],key))) continue
+    battles.push({name,attacker:'d',defender,source:'Intercept',...(retaliate ? {retaliate:true} : {})})
+    if (retaliate) feat = 'Retaliate'
+    notes.push(name+' · engage '+raiders+' '+(defender === 'x' ? 'Saxon' : 'Scotti')+' Raiders')
+  }
   // §8.8.1 sends an eligible Intercept straight to Battle if no Troops move and no Feat applies.
-  return {state:draft,requests:battles,feat,notes,invite,battleInstead:!free && !moved && !feat}
+  const steps = [
+    ...(invite ? [{heading:'Invite',lines:[invite]}] : []),
+    ...(movements.length ? [{heading:'Intercept movement',lines:movements}] : []),
+    ...notes.slice((invite ? 1 : 0)+movements.length),
+  ]
+  return {state:draft,requests:battles,feat,notes,invite,steps,battleInstead:!free && !movements.length && !feat}
 }
 
 function duxBuild(state,roll,blueConsent = false) {
@@ -1919,7 +2113,7 @@ function freeBattle(state,owner,roll,extra={}) {
 }
 function freeIntercept(state,roll) {
   const result = planDuxIntercept(state,roll,freeOrder)
-  return result ? {base:result.state,requests:result.requests,note:result.notes.join('. ')} : null
+  return result ? {base:result.state,requests:result.requests,note:result.notes.join('. '),steps:result.steps} : null
 }
 function selectPatrol(state,faction,rule,roll) {
   const seats = faction === 's' ? ['hib'] : ['brit','germ']
@@ -2050,7 +2244,8 @@ export function planBotGrant(state,id,faction,side,roll,options={}) {
   const light = side !== 'shaded'
   const note = action => [markerNote,action].filter(Boolean).join(' ')
   const wrap = action => ({option:'event',label,base:action.base ?? base,requests:action.requests ?? [],
-    description:note(action.note),...(action.afterRaid ? {afterRaid:action.afterRaid} : {}),
+    description:note(action.note),...(action.steps ? {steps:[...(markerNote ? [markerNote] : []),...action.steps]} : {}),
+    ...(action.afterRaid ? {afterRaid:action.afterRaid} : {}),
     ...(action.overrides ? {overrides:action.overrides} : {})})
   const handTo = recipient => ({
     option:'event',label,base:state,player:{side,recipient,command:options.command || (id === 23 ? 'Battle' : id === 38 ? 'Intercept' : ''),
@@ -2061,7 +2256,7 @@ export function planBotGrant(state,id,faction,side,roll,options={}) {
   if (id === 57) {
     const selected = proposeBot(state,[],{myrddin:true,blueConsent:options.blueConsent},roll)
     if (!selected || selected.option === 'pass' || selected.mode === 'guide') return null
-    return wrap({base:selected.after ?? selected.base,requests:selected.requests,note:selected.title+'. '+selected.description,overrides:{[faction]:true}})
+    return wrap({base:selected.after ?? selected.base,requests:selected.requests,note:selected.title+'. '+selected.description,steps:selected.steps,overrides:{[faction]:true}})
   }
   if ([9,41].includes(id) && light && isBritonFaction(faction)) {
     const march = eventMarchBattle(base,faction,id,roll,options)
@@ -2270,7 +2465,7 @@ export function proposeBot(state, scripted = [], choices = {}, grantRoll = null)
     if (plan.guide) result = guide(plan.title,plan.guide,{suggested:'event'})
     else if (plan.player) result = {mode:'player-event',faction,title:plan.label,player:plan.player,dice,rng:draft.rng}
     else if (plan.requests?.length || plan.afterRaid) {
-      result = {...battlePlan(plan.label,plan.requests,plan.description,null,plan.base),option:'event',afterRaid:plan.afterRaid,overrides:plan.overrides}
+      result = {...battlePlan(plan.label,plan.requests,plan.description,null,plan.base),option:'event',afterRaid:plan.afterRaid,overrides:plan.overrides,steps:plan.steps}
     } else result = auto(plan.option,plan.label,plan.description,plan.base ?? draft,plan.overrides)
     if (isPivotalCard(current.id)) return explain(result,'8.1.3',`The declared Pivotal #${current.id} resolves first.`)
     if (currentShield) return explain(result,priorityEvent,`Revealed Event #${current.id} shows a Shield for ${NAMES[faction]}.`)
@@ -2293,7 +2488,7 @@ export function proposeBot(state, scripted = [], choices = {}, grantRoll = null)
     } else if (intercept) {
       const plan = battlePlan(`Intercept${intercept.feat ? ' + '+intercept.feat : ''}`,intercept.requests,intercept.notes.join('. '),intercept.feat,intercept.state)
       if (intercept.invite) plan.inviteBeforeIntercept = intercept.invite
-      return explain(plan,'8.8.1','The Raiders that Dux can engage in Friendly Control exceed the 2D6 roll.',inviteSteps(intercept.notes,intercept.invite))
+      return explain(plan,'8.8.1','The Raiders that Dux can engage in Friendly Control exceed the 2D6 roll.',intercept.steps)
     }
   }
   if (['x','s'].includes(faction)) {

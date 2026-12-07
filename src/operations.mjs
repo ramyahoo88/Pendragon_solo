@@ -265,6 +265,12 @@ function reachIntercept(state,from,to) {
   }
   return false
 }
+export function interceptMoveText(origin,to,groups,bySea = false) {
+  const labels = {dxw:'red Saxon Foederati',dsw:'red Scotti Foederati',cav:'Cavalry'}
+  const troops = Object.entries(groups).map(([key,[count,plunder]]) =>
+    `${count} ${labels[key]}${plunder ? ' ('+plunder+' carrying Plunder)' : ''}`)
+  return `${origin} → ${to} · ${troops.join(', ')}${bySea ? ' by sea' : ''}`
+}
 export function runMilitary(state,spec,roll,fight,reply) {
   const { faction,command,feat,rows,featRows = [],options = {},input = {} } = spec
   const rule = militaryFields(state,faction,command,feat,options,input)
@@ -294,7 +300,7 @@ export function runMilitary(state,spec,roll,fight,reply) {
         if (!row.origin) continue
         const bySea = selected(row.sea) && hasSide(state,60,'unshaded') && BY_NAME[row.origin]?.seas.length && BY_NAME[row.space].seas.length
         ensure(Object.hasOwn(BY_NAME,row.origin) && row.origin !== row.space && friendlyControl(initial,row.origin,'d') && (bySea || !selected(row.sea) && reachIntercept(initial,row.origin,row.space)),'The origin must reach the target via a friendly adjacent space, maintained Roads, or an eligible sea crossing.')
-        let movedHere = 0
+        const troops = {}
         for (const key of operationTroops.d) {
           const n = Number(row[key] || 0)
           const id = row.origin+'/'+key
@@ -306,11 +312,11 @@ export function runMilitary(state,spec,roll,fight,reply) {
           if (n) {
             moveUnits(state,row.origin,row.space,key,n,load)
             moved.set(id,[used[0]+n,used[1]+load])
-            movedHere += n
+            troops[key] = [n,load]
           }
         }
-        ensure(movedHere,'Enter at least one moving Troop or leave origin blank.')
-        notes.push(`${movedHere} Troops move from ${row.origin} to ${row.space}.`)
+        ensure(Object.keys(troops).length,'Enter at least one moving Troop or leave origin blank.')
+        notes.push(interceptMoveText(row.origin,row.space,troops,bySea))
       }
     }
     const tacticalSpace = rows.find(row => selected(row.tactic))?.space ?? names[0]

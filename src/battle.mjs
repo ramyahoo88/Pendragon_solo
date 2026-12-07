@@ -348,7 +348,7 @@ export function runBattle(state,config,roll,reply = null) {
     if (!hasWarbands) return ['evade','Raiders are fighting without Warbands.']
     // Enemy tactics have already resolved. Project the remaining Field Battle
     // with the Raiders and Warbands standing together before any Withdrawal.
-    return projectedFieldRemovals([],true) > 0
+    return projectedField([],true).attackers.length < inField(participants).length
       ? ['none','The defending force can remove an enemy in the field.']
       : ['evade','The defending force would remove no enemy in the field.']
   }
@@ -448,7 +448,7 @@ export function runBattle(state,config,roll,reply = null) {
     })
     details.push(`${stage}: attackers take ${qty(aLoss/2)}, defenders take ${qty(dLoss/2)}.`)
   }
-  function projectedFieldRemovals(withdrawn = [],includeTrap = false) {
+  function projectedField(withdrawn = [],includeTrap = false) {
     const dead = new Set()
     const spent = new Set(struck)
     const aField = inField(participants)
@@ -472,7 +472,7 @@ export function runBattle(state,config,roll,reply = null) {
       const dLosses = projected(d,volley.dLoss,defending)
       for (const unit of [...aLosses,...dLosses]) dead.add(unit)
     }
-    return aField.filter(unit => dead.has(unit)).length
+    return {attackers:aField.filter(survives), defenders:dField.filter(survives)}
   }
   if (inField(participants).length && inField(defenders).length) useOmens('field',[...present(participants),...present(defenders)])
   fieldStep(...fieldStages[0])
@@ -495,12 +495,12 @@ export function runBattle(state,config,roll,reply = null) {
     })
   }
   const automaticCoup = config.assumeCoup && config.source === 'Event Battle' && onlySite !== undefined
-  const coupPossible = (site,inside) => config.surprise && (automaticCoup || site.coupCapacity-inside.length+1 > 0)
+  const coupLimit = (site,inside) => site.coupCapacity-inside.length+1
+  const coupSucceeds = (site,inside,die) => config.surprise && (automaticCoup || die <= coupLimit(site,inside))
   const leadingCavalry = units => braveFaction === 'd' ? null : units.filter(unit => unit.key === 'cav').sort(byLossPriority)[0] ?? null
-  function projectedAssault(site,inside) {
-    const attacking = present(participants)
+  function projectedAssault(site,inside,die = 1,attacking = present(participants)) {
     const double = leadingCavalry(attacking)
-    const escalade = coupPossible(site,inside) ? [] : favouredRemoval(attacking,assaultHits(inside,escaladeBase(site),site.garrison),unit=>lossOf(unit,'escalade')*(unit === double ? 2 : 1),double)
+    const escalade = coupSucceeds(site,inside,die) ? [] : favouredRemoval(attacking,assaultHits(inside,escaladeBase(site),site.garrison),unit=>lossOf(unit,'escalade')*(unit === double ? 2 : 1),double)
     const storming = attacking.filter(unit=>!escalade.includes(unit))
     const damage = assaultHits(storming)
     const storm = favouredRemoval(storming,assaultHits(inside,8,site.garrison),unit=>lossOf(unit,'storm'))
@@ -508,13 +508,23 @@ export function runBattle(state,config,roll,reply = null) {
     return {captures:storming.length > storm.length && damage >= allDefenders,losses:escalade.length+storm.length}
   }
   function usefulWithdrawal(site,group) {
-    const inside = insideOf(site)
     if (onlySite !== undefined && onlySite !== site.index || !group.length) return false
-    const exposed = projectedAssault(site,inside)
-    if (!exposed.captures) return false
-    const defended = projectedAssault(site,[...inside,...group])
-    const fieldLosses = Math.max(0,projectedFieldRemovals()-projectedFieldRemovals(group))
-    return !defended.captures || defended.losses-exposed.losses > fieldLosses
+    const inside = insideOf(site)
+    const garrisoned = [...inside,...group]
+    const stay = projectedField()
+    if (stay.defenders.length || !projectedAssault(site,inside,1,stay.attackers).captures) return false
+    const withdraw = projectedField(group)
+    // Compare the same possible die face on both boards. Only the two
+    // thresholds and an ordinary failed coup can produce different outcomes.
+    const faces = config.surprise && !automaticCoup
+      ? new Set([1,Math.max(1,Math.min(6,coupLimit(site,garrisoned)+1)),6]) : [1]
+    for (const die of faces) {
+      const exposed = projectedAssault(site,inside,die,stay.attackers)
+      const defended = withdraw.defenders.length ? {captures:false,losses:0} : projectedAssault(site,garrisoned,die,withdraw.attackers)
+      if (exposed.captures && !defended.captures ||
+          withdraw.attackers.length-defended.losses < stay.attackers.length-exposed.losses) return true
+    }
+    return false
   }
   const consent = new Map()
   const remainingCapacity = site => withdrawalCapacity(state,name,site.piece)-insideOf(site).length
@@ -621,9 +631,8 @@ export function runBattle(state,config,roll,reply = null) {
       site.used = true
       const assailants = present(participants)
       markFought([...assailants,...inside])
-      const coupLimit = site.coupCapacity-inside.length+1
-      const coup = config.surprise && (automaticCoup || (config.assumeCoup ? coupLimit > 0 : roll(6,'Coup de Main · '+stronghold) <= coupLimit))
-      if (config.surprise) details.push(`Coup de Main ${coup ? 'succeeds' : 'fails'} (needs ${coupLimit} or less).`)
+      const coup = config.surprise && coupSucceeds(site,inside,config.assumeCoup ? 1 : roll(6,'Coup de Main · '+stronghold))
+      if (config.surprise) details.push(`Coup de Main ${coup ? 'succeeds' : 'fails'} (needs ${coupLimit(site,inside)} or less).`)
       if (!coup) {
         const base = escaladeBase(site)
         const hits = assaultHits(inside,base,site.garrison)
@@ -745,7 +754,8 @@ export function runBattle(state,config,roll,reply = null) {
     name, attacker, defender, details, field, assaults, tactics:tacticsNotes, destroyed, destroyedPieces, cavalryLosses:[...participants,...defenders].filter(unit => unit.key === 'cav' && unit.dead).length, attackerLosses:removedAtt.length, defenderLosses:removedDef.length+destroyed.length,
     prestigeChange:state.tracks.prestige-prestigeBefore, renownChange:(state.tracks[attacker] ?? 0)-renownBefore,
     defenderField:inField(defenders).length, attackerField:inField(participants).length,
-    defenderStanding:present(defenders).length, attackerPlunder:present(participants).filter(unit => unit.gold).length,
+    defenderStanding:present(defenders).length, defendingRaidersRemoved:defenders.filter(unit => unit.dead && isRaider(unit.key)).length,
+    attackerPlunder:present(participants).filter(unit => unit.gold).length,
     defenderPlunderRemoved:removedGold, controlAfter:control(state,name),
     attackingRaiderSurvivors:present(participants).filter(unit => isRaider(unit.key)).length,
     attackerEvaded:participants.length > 0 && participants.every(unit => unit.evaded),

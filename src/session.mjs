@@ -26,9 +26,14 @@ export function rewind(session, direction) {
 export const serialize = session => JSON.stringify({ app:'pendragon-solo', schema:SCHEMA, version:VERSION, session })
 function needsNewChoices(version,game,job) {
   if (version === VERSION) return false
-  if (version !== '1.0.1') return true
-  if (job.requests) return job.kind === 'action' && /Invite|Ransom/.test(job.description || '')
+  if (!['1.0.1','1.0.2'].includes(version)) return true
   const operation = job.operation
+  const changedBattle = request => request && (request.surprise || request.source === 'Intercept' || changedBattle(request.ifDeclined))
+  if (job.requests?.some(changedBattle) || job.decision?.rule === '§8.8.1' || operation?.feat === 'Surprise' ||
+      operation?.input?.grantFeat === 'Surprise' || operation?.input?.grant === 'd/Intercept' ||
+      operation?.grant && [38,57,58].includes(job.id)) return true
+  if (version === '1.0.2') return false
+  if (job.requests) return job.kind === 'action' && /Invite|Ransom/.test(job.description || '')
   if (operation?.feat === 'Settle' || operation?.input?.grantFeat === 'Settle') return true
   return (job.origin ?? game).markers[68]?.side === 'shaded' && (operation?.grant || operation?.command === 'Raid' && operation.faction === 's')
 }
@@ -61,7 +66,7 @@ export function parseSave(text) {
         Object.hasOwn(BY_NAME,request.name) && FACTIONS.includes(request.attacker) && FACTIONS.includes(request.defender)),
       'Invalid pending Battle spaces.')
       if (job.steps !== undefined) ensure(Array.isArray(job.steps) && job.steps.every(step => typeof step === 'string' ||
-        step?.heading === 'Invite' && Array.isArray(step.lines) && step.lines.every(line => typeof line === 'string')),'Invalid action summary.')
+        ['Invite','Intercept movement'].includes(step?.heading) && Array.isArray(step.lines) && step.lines.every(line => typeof line === 'string')),'Invalid action summary.')
       if (job.inviteBeforeIntercept !== undefined) ensure(typeof job.inviteBeforeIntercept === 'string','Invalid Invite instructions.')
 
       if (needsNewChoices(data.version,candidate.game,job)) {

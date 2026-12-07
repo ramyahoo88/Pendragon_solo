@@ -1117,6 +1117,7 @@ function resumeBattle() {
     ${prompt.detail ? `<p class="callout">${clean(prompt.detail)}</p>` : ''}
     ${prompt.raid ? `<div class="callout small"><p>${prompt.raid.landed} Raiders landed · ${prompt.raid.plunder} Plunder collected.</p>
       <p class="muted">Only these newly landed Raiders take part in this Battle.</p></div>` : ''}
+    ${prompt.movement ? `<section class="callout small"><h3>Intercept movement</h3><ul class="guide-list">${prompt.movement.map(line => `<li>${clean(line)}</li>`).join('')}</ul></section>` : ''}
     ${battlePosition(prompt.context)}
     <form id="battle-form" class="stack">
       ${supply ? `<div class="callout small" data-raid-supply aria-live="polite">${raidSupplySummary(supply,values)}</div>
@@ -1340,7 +1341,7 @@ function files() {
   const stored = checkBrowserSave()
   modal('Saves',`<p class="muted">Export a JSON backup to continue on another device or browser. A backup includes your pending tabletop edits.</p>
     ${storageProblem ? `<p class="error">${clean(storageProblem)}</p>` : '<p class="small">Changes save automatically in this browser.</p>'}
-    <p class="small muted">Undo retains up to ${HISTORY_LIMIT} applied steps. Export an Epoch checkpoint to keep a position longer.</p>
+    <p class="small muted">Undo retains up to ${HISTORY_LIMIT} applied steps. Replaying the same choices from an Undo or a saved position repeats the same die rolls. Export an Epoch checkpoint to keep a position longer.</p>
     <div class="row">${button(storageLocked ? 'Export this tab’s save' : 'Export JSON','export','primary')}${button('Import JSON','import','')}${button('Download offline app','offline','ghost')}${storageLocked ? browserBackupButton(stored) : ''}</div>
     <input type="file" id="import-file" accept="application/json,.json" hidden>
     <div class="details">${button('New game','reset','danger ghost')}</div>`,'','files')

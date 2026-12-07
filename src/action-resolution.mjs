@@ -22,9 +22,14 @@ export function replayAction(state,job,answers=[]) {
   let index = 0
   let lastSpace = ''
   let afterRaid = job.afterRaid
+  let movementShown = false
   const reply = question => {
+    const movement = question.context && !movementShown && data.find(step => step?.heading === 'Intercept movement')
+    if (movement) movementShown = true
     if (index === answers.length) throw new BattleChoice({
-      ...question,index,name:question.name ?? lastSpace,progress:[...data.map(stepText),...(question.progress || [])],
+      ...question,index,name:question.name ?? lastSpace,
+      ...(movement ? {movement:movement.lines} : {}),
+      progress:[...data.map(stepText),...(question.progress || [])],
     })
     const answer = answers[index++]
     if (!question.counts) ensure(question.options.some(option => option.value === answer),'A saved tactical choice is unavailable.')
@@ -115,7 +120,8 @@ export function replayAction(state,job,answers=[]) {
         if (plan?.base) {
           const rng = after.rng
           Object.assign(after,plan.base,{rng})
-          if (plan.description) data.push(eventStep(plan.description))
+          if (plan.steps) data.push(...plan.steps)
+          else if (plan.description) data.push(eventStep(plan.description))
           for (const config of plan.requests) fight(config)
           afterRaid = plan.afterRaid ?? afterRaid
         } else {
