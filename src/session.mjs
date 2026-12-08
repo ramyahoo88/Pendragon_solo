@@ -26,7 +26,7 @@ export function rewind(session, direction) {
 }
 export const serialize = session => JSON.stringify({ app:'pendragon-solo', schema:SCHEMA, version:VERSION, session })
 function needsNewChoices(version,game,job) {
-  if (version === VERSION) return false
+  if (version === VERSION || version === '1.0.4') return false
   if (!['1.0.1','1.0.2','1.0.3'].includes(version)) return true
   const operation = job.operation
   const raidChanged = request => request && (request.ravage || request.noAssault || ['Raid','Deep Raid','Ravage'].includes(request.source) || raidChanged(request.ifDeclined))

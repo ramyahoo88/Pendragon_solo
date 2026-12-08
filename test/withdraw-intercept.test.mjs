@@ -194,6 +194,22 @@ test('v1.0.2 saves keep the committed position and unrelated tactical answers an
   assert.deepEqual(parseSave(JSON.stringify(old)).work.input.battle.answers,[])
 })
 
+test('upgrading a v1.0.4 Intercept resumes the same tactical choice with the same dice',() => {
+  const game = interceptPosition()
+  const job = battleJob(proposeBot(game,ones))
+  const first = replayAction(game,job).prompt
+  const answers = [first.defaultValue]
+  const expected = replayAction(game,job,answers)
+  assert.ok(expected.prompt)
+  const session = fresh(game)
+  session.work = {kind:'action',draft:null,input:{battle:{job,answers}}}
+  const saved = {...JSON.parse(serialize(session)),version:'1.0.4'}
+  const loaded = parseSave(JSON.stringify(saved))
+  assert.deepEqual(loaded,session)
+  const pending = loaded.work.input.battle
+  assert.deepEqual(replayAction(loaded.game,pending.job,pending.answers),expected)
+})
+
 test('a nine-space Intercept can remove all 49 targeted Raiders using five paid origins',() => {
   const url = new URL('./fixtures/intercept-nine-spaces.json',import.meta.url)
   const game = JSON.parse(readFileSync(url,'utf8'))

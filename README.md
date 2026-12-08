@@ -1,4 +1,4 @@
-# Pendragon Solo Companion v1.0.4
+# Pendragon Solo Companion v1.0.5
 
 Play a tabletop campaign of *Pendragon: The Fall of Roman Britain* from setup through final scoring. The companion tracks Britain, resolves Commands and Battles, and runs the four Non-player factions. Keep the physical deck and enter the two revealed card numbers, or let the digital deck handle card order and reveals.
 
@@ -85,6 +85,8 @@ In v1.0.2, Scotti can allocate Raiders from Niall’s box after each target roll
 In v1.0.3, Non-player defenders consider both successful and failed Coup de Main results before withdrawing against Surprise. Dux Intercept compares Raider removals across the battle spaces, including local allies and troops left at each origin. Movement instructions identify Cavalry, each nation’s red Foederati, and carried Plunder. Saves explains how to replay the same rolls.
 
 In v1.0.4, non-player Raids resolve landings and Battles one space at a time. Raiders removed in an earlier Battle return to Available before the next roll. Non-player defenders stay in the field when Ravage rules out a Saxon Assault, subject to Event tactics such as Cair Legion. Cutting the Ties places available Militia even at Autonomy with Civilian Dominance and lists their destinations. Human Saxons can choose all four free Raid targets on one screen during Conspiratio Barbarica.
+
+In v1.0.5, importing an older save with an outdated non-player Intercept reopens the bot's corrected action from the last committed position. An untouched manual command form left by an earlier import also resumes the bot. Pending tactical choices from v1.0.4 still resume where the player left off.
 
 ## Cloudflare publication
 

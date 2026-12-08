@@ -1481,17 +1481,32 @@ function reviewImport(loaded,stored,updated = false) {
     button('Cancel','files','ghost')+button('Load campaign','import-confirm','primary'),'import',{loaded,stored})
   dialog.scrollTop = 0
 }
+function untouchedBotForm(game,faction,work) {
+  if (work.draft || work.input.guide || isHumanFaction(game,faction)) return false
+  const keys = Object.keys(work.input)
+  if (!keys.length) return true
+  // Earlier versions opened and saved the manual form's defaults when a bot
+  // plan needed recalculating. Preserve forms with actual player input.
+  const fields = ['option','command','feat','side']
+  if (keys.length !== fields.length || fields.some(key => !Object.hasOwn(work.input,key))) return false
+  const defaults = actionSelections(game,faction,{})
+  return fields.every(key => work.input[key] === defaults[key])
+}
 function resumeEditor() {
   const work = session.work
+  const faction = activeFaction(state())
   if (work?.input.battle) {
     prepareAction(resumeBattle)
   } else if (work?.input.editor && work.draft) {
     const editor = work.input.editor
     openEditor(editor === 'tracks' ? 'tracks' : 'region',editor,work.kind)
-  } else if (work?.kind === 'action' && activeFaction(state())) {
+  } else if (work?.kind === 'action' && faction) {
     if (work.input.guide?.mode === 'guide' && !work.draft) {
       session.work = null
       save()
+    } else if (untouchedBotForm(state(),faction,work)) {
+      session.work = null
+      prepareAction(bot)
     } else actionDialog()
   } else if (work?.kind === 'epoch' && state().epochPhase) {
     epochDialog()
