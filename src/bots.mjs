@@ -1459,6 +1459,18 @@ function botInvite(state,faction,roll,blueConsent = false) {
   const pool = availability(state)
   const suitable = REGIONS.filter(({name}) => native(state,name,faction) && friendlyControl(state,name,faction))
   const vacant = suitable.filter(({name,terrain}) => terrain !== 'City' && state.land[name].sites.includes(null))
+  const skipInvite = conversionReason => {
+    const nationality = nation === 'x' ? 'Saxon' : 'Scotti'
+    const color = faction === 'd' ? 'red' : 'blue'
+    const reasons = []
+    const settlements = REGIONS.flatMap(({name,sites}) => state.land[name].sites.flatMap((site,index) =>
+      site?.piece === piece && site.employer === faction ? [`${sites[index].name} in ${name}`] : []))
+    if (settlements.length) reasons.push(`There is already a ${color} ${nationality} Foederati Settlement at ${settlements.join(', ')}.`)
+    if (!pool[piece]) reasons.push(`There are no ${nationality} Settlements Available.`)
+    if (!vacant.length) reasons.push(`No Region has a vacant Site, ${NAMES[faction]} pieces and Briton Control.`)
+    roll.explainSpace?.(`Invite skipped · The roll selects ${NAMES[nation]}. ${reasons.join(' ')} ${conversionReason} See §${faction === 'c' ? '8.7.3' : '8.8.1'}.`)
+    return null
+  }
   if (pool[piece] > 0 && !countStrongholds(state,piece,faction) && vacant.length) {
     const name = chooseSpace(vacant.map(region => region.name),roll,`${NAMES[faction]} Invite space`)
     const space = state.land[name]
@@ -1470,7 +1482,7 @@ function botInvite(state,faction,roll,blueConsent = false) {
     const color = faction === 'd' ? 'red' : 'blue'
     return `${name} · place 1 ${nationality} Settlement at ${BY_NAME[name].sites[slot].name} and ${number} ${nationality} Warband${number === 1 ? '' : 's'} in the Region. Mark them as ${color} Foederati for ${NAMES[faction]}.`
   }
-  if (!botHasHuman(state,partner)) return null
+  if (!botHasHuman(state,partner)) return skipInvite(`${NAMES[partner]} is a Non-player, so its Foederati cannot be converted by Invite.`)
   const convert = suitable.flatMap(({name}) => ['x','s'].map(nation => {
     const space = state.land[name]
     const key = nation+'w'
@@ -1478,7 +1490,7 @@ function botInvite(state,faction,roll,blueConsent = false) {
     const total = oldHolding + on(space,partner+key)
     return {name,nation,rank:[total],total}
   })).filter(item => item.total > 0 && item.total <= poolOf(state,faction,blueConsent))
-  if (!convert.length) return null
+  if (!convert.length) return skipInvite(`No ${NAMES[partner]} Foederati group in an eligible space can be converted within the available Resources.`)
   const best = Math.max(...convert.map(item => item.total))
   const names = [...new Set(convert.filter(item => item.total === best).map(item => item.name))]
   const where = chooseSpace(names,roll,`${NAMES[faction]} convert Foederati · space`)

@@ -1,0 +1,1506 @@
+{
+  "schema": 1,
+  "edition": "GMT Living Rules \u00b7 November 2023",
+  "human": "x",
+  "humans": [
+    "x",
+    "s"
+  ],
+  "difficulty": "Difficult",
+  "deckMode": "physical",
+  "deck": null,
+  "rng": 1718972784,
+  "omens": null,
+  "eligibility": [
+    "c",
+    "s"
+  ],
+  "revealed": [
+    22,
+    50,
+    51,
+    35,
+    53,
+    47,
+    26,
+    59,
+    21,
+    68,
+    32,
+    18,
+    78,
+    31,
+    16,
+    9,
+    39,
+    17,
+    46,
+    14,
+    29,
+    54,
+    44,
+    60,
+    8,
+    80,
+    57,
+    61,
+    1,
+    13,
+    36,
+    27,
+    34,
+    15
+  ],
+  "current": 34,
+  "next": 15,
+  "postponed": null,
+  "epoch": 2,
+  "epochPhase": null,
+  "eventIndex": 8,
+  "acts": [],
+  "complete": false,
+  "overrides": {},
+  "result": null,
+  "log": [],
+  "scenario": "De Excidio Britanniae",
+  "variant": false,
+  "pivotal": {
+    "d": "ready",
+    "c": "used",
+    "x": "ready",
+    "s": "used"
+  },
+  "markers": {
+    "8": {
+      "type": "momentum",
+      "side": "unshaded"
+    },
+    "46": {
+      "type": "capability",
+      "side": "shaded"
+    },
+    "59": {
+      "type": "capability",
+      "side": "shaded"
+    },
+    "68": {
+      "type": "capability",
+      "side": "shaded"
+    },
+    "73": {
+      "type": "capability",
+      "side": "unshaded"
+    },
+    "76": {
+      "type": "capability",
+      "side": "unshaded"
+    }
+  },
+  "seas": {
+    "brit": false,
+    "germ": true,
+    "hib": true,
+    "sept": true
+  },
+  "imperium": "ac",
+  "roads": true,
+  "land": {
+    "Dumnonii": {
+      "pop": 1,
+      "pros": [
+        0,
+        0
+      ],
+      "sites": [
+        null,
+        null
+      ],
+      "units": {
+        "cav": [
+          0,
+          0
+        ],
+        "mil": [
+          0,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          1,
+          1
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Durotriges": {
+      "pop": 1,
+      "pros": [
+        1,
+        0
+      ],
+      "sites": [
+        {
+          "piece": "town",
+          "employer": null
+        },
+        {
+          "piece": "ss",
+          "employer": "d"
+        }
+      ],
+      "units": {
+        "cav": [
+          0,
+          0
+        ],
+        "mil": [
+          1,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          0,
+          0
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          2,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Atrebates": {
+      "pop": 3,
+      "pros": [
+        3,
+        1
+      ],
+      "sites": [
+        {
+          "piece": "fort",
+          "employer": null
+        },
+        {
+          "piece": "town",
+          "employer": null
+        }
+      ],
+      "units": {
+        "cav": [
+          2,
+          0
+        ],
+        "mil": [
+          6,
+          0
+        ],
+        "com": [
+          5,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          0,
+          0
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Regni": {
+      "pop": 2,
+      "pros": [
+        2,
+        0
+      ],
+      "sites": [
+        {
+          "piece": "fort",
+          "employer": null
+        },
+        null
+      ],
+      "units": {
+        "cav": [
+          2,
+          0
+        ],
+        "mil": [
+          0,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          0,
+          0
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Cantiaci": {
+      "pop": 2,
+      "pros": [
+        2,
+        0
+      ],
+      "sites": [
+        {
+          "piece": "fort",
+          "employer": null
+        },
+        null
+      ],
+      "units": {
+        "cav": [
+          2,
+          0
+        ],
+        "mil": [
+          0,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          0,
+          0
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Londinium": {
+      "pop": 2,
+      "pros": [
+        4,
+        0
+      ],
+      "sites": [
+        {
+          "piece": "town",
+          "employer": null
+        }
+      ],
+      "units": {
+        "cav": [
+          0,
+          0
+        ],
+        "mil": [
+          4,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          0,
+          0
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Trinovantes": {
+      "pop": 1,
+      "pros": [
+        1,
+        0
+      ],
+      "sites": [
+        {
+          "piece": "fort",
+          "employer": null
+        },
+        null
+      ],
+      "units": {
+        "cav": [
+          2,
+          0
+        ],
+        "mil": [
+          0,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          0,
+          0
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Iceni": {
+      "pop": 1,
+      "pros": [
+        0,
+        0
+      ],
+      "sites": [
+        {
+          "piece": "hill",
+          "employer": null
+        },
+        {
+          "piece": "ss",
+          "employer": null
+        }
+      ],
+      "units": {
+        "cav": [
+          0,
+          0
+        ],
+        "mil": [
+          2,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          2,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          0,
+          0
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Catuvellauni": {
+      "pop": 3,
+      "pros": [
+        3,
+        3
+      ],
+      "sites": [
+        {
+          "piece": "town",
+          "employer": null
+        },
+        null
+      ],
+      "units": {
+        "cav": [
+          0,
+          0
+        ],
+        "mil": [
+          5,
+          0
+        ],
+        "com": [
+          4,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          0,
+          0
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Dobunni": {
+      "pop": 2,
+      "pros": [
+        0,
+        0
+      ],
+      "sites": [
+        null,
+        null
+      ],
+      "units": {
+        "cav": [
+          0,
+          0
+        ],
+        "mil": [
+          0,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          4,
+          2
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Cornovii": {
+      "pop": 2,
+      "pros": [
+        0,
+        0
+      ],
+      "sites": [
+        null,
+        null
+      ],
+      "units": {
+        "cav": [
+          0,
+          0
+        ],
+        "mil": [
+          0,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          5,
+          2
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Corieltauvi": {
+      "pop": 2,
+      "pros": [
+        0,
+        0
+      ],
+      "sites": [
+        null,
+        null
+      ],
+      "units": {
+        "cav": [
+          0,
+          0
+        ],
+        "mil": [
+          0,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          0,
+          0
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Silures": {
+      "pop": 1,
+      "pros": [
+        0,
+        0
+      ],
+      "sites": [
+        null,
+        null
+      ],
+      "units": {
+        "cav": [
+          0,
+          0
+        ],
+        "mil": [
+          0,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          8,
+          6
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Demetae": {
+      "pop": 1,
+      "pros": [
+        1,
+        1
+      ],
+      "sites": [
+        {
+          "piece": "ss",
+          "employer": null
+        },
+        null
+      ],
+      "units": {
+        "cav": [
+          0,
+          0
+        ],
+        "mil": [
+          0,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          5,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          0,
+          0
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Ordovices": {
+      "pop": 2,
+      "pros": [
+        0,
+        0
+      ],
+      "sites": [
+        {
+          "piece": "ss",
+          "employer": "c"
+        },
+        null
+      ],
+      "units": {
+        "cav": [
+          0,
+          0
+        ],
+        "mil": [
+          0,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          0,
+          0
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          3,
+          0
+        ]
+      }
+    },
+    "Deceangli": {
+      "pop": 2,
+      "pros": [
+        2,
+        2
+      ],
+      "sites": [
+        {
+          "piece": "fort",
+          "employer": null
+        },
+        {
+          "piece": "hill",
+          "employer": null
+        }
+      ],
+      "units": {
+        "cav": [
+          1,
+          0
+        ],
+        "mil": [
+          1,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          0,
+          0
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Brigantes": {
+      "pop": 1,
+      "pros": [
+        1,
+        0
+      ],
+      "sites": [
+        {
+          "piece": "hill",
+          "employer": null
+        },
+        {
+          "piece": "hill",
+          "employer": null
+        }
+      ],
+      "units": {
+        "cav": [
+          1,
+          0
+        ],
+        "mil": [
+          2,
+          0
+        ],
+        "com": [
+          1,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          0,
+          0
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Parisi": {
+      "pop": 2,
+      "pros": [
+        2,
+        0
+      ],
+      "sites": [
+        null,
+        {
+          "piece": "xs",
+          "employer": null
+        }
+      ],
+      "units": {
+        "cav": [
+          0,
+          0
+        ],
+        "mil": [
+          0,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          6,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          0,
+          0
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Eboracum": {
+      "pop": 1,
+      "pros": [
+        2,
+        0
+      ],
+      "sites": [
+        {
+          "piece": "fort",
+          "employer": null
+        }
+      ],
+      "units": {
+        "cav": [
+          3,
+          0
+        ],
+        "mil": [
+          0,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          0,
+          0
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Textoverdi": {
+      "pop": 3,
+      "pros": [
+        0,
+        0
+      ],
+      "sites": [
+        {
+          "piece": "xs",
+          "employer": null
+        },
+        null
+      ],
+      "units": {
+        "cav": [
+          0,
+          0
+        ],
+        "mil": [
+          0,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          6,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          0,
+          0
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Carvetii": {
+      "pop": 1,
+      "pros": [
+        1,
+        1
+      ],
+      "sites": [
+        {
+          "piece": "fort",
+          "employer": null
+        },
+        {
+          "piece": "hill",
+          "employer": null
+        }
+      ],
+      "units": {
+        "cav": [
+          0,
+          0
+        ],
+        "mil": [
+          1,
+          0
+        ],
+        "com": [
+          1,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          0,
+          0
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Votadini": {
+      "pop": 2,
+      "pros": [
+        1,
+        0
+      ],
+      "sites": [
+        {
+          "piece": "hill",
+          "employer": null
+        },
+        {
+          "piece": "hill",
+          "employer": null
+        }
+      ],
+      "units": {
+        "cav": [
+          0,
+          0
+        ],
+        "mil": [
+          8,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          0,
+          0
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    },
+    "Novantae": {
+      "pop": 1,
+      "pros": [
+        0,
+        0
+      ],
+      "sites": [
+        null,
+        null
+      ],
+      "units": {
+        "cav": [
+          0,
+          0
+        ],
+        "mil": [
+          0,
+          0
+        ],
+        "com": [
+          0,
+          0
+        ],
+        "xw": [
+          0,
+          0
+        ],
+        "sw": [
+          0,
+          0
+        ],
+        "xr": [
+          0,
+          0
+        ],
+        "sr": [
+          2,
+          1
+        ],
+        "dxw": [
+          0,
+          0
+        ],
+        "dsw": [
+          0,
+          0
+        ],
+        "cxw": [
+          0,
+          0
+        ],
+        "csw": [
+          0,
+          0
+        ]
+      }
+    }
+  },
+  "tracks": {
+    "blue": 0,
+    "red": 2,
+    "x": 14,
+    "s": 15,
+    "prestige": 1,
+    "wealth": 0,
+    "refugees": 0,
+    "dalRiada": 1,
+    "niall": 6
+  },
+  "pools": {
+    "casualties": 1,
+    "out": 1,
+    "notYet": 2
+  }
+}

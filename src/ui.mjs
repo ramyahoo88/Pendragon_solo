@@ -575,7 +575,9 @@ function diffList(before,after,sequenceExplained = false) {
 function botDecisionMarkup(decision,dice = []) {
   if (!decision?.rule || !decision?.detail) return ''
   const rolled = dice.length ? ' The recorded rolls below include any random ties.' : ''
-  return `<div class="callout small"><strong>Why this action</strong><p>${clean(decision.rule)} · ${clean(decision.detail)}${rolled}</p></div>`
+  const invite = dice.filter(die => die.label.endsWith('Invite nationality') && die.spaceChoice?.startsWith('Invite skipped'))
+    .map(die => `<p>${clean(die.spaceChoice)}</p>`).join('')
+  return `<div class="callout small"><strong>Why this action</strong><p>${clean(decision.rule)} · ${clean(decision.detail)}${rolled}</p>${invite}</div>`
 }
 function upkeepAllocations(report,open = false) {
   if (!report?.priority) return ''

@@ -195,7 +195,7 @@ legend{padding:0 5px;color:var(--muted);font-size:12px;font-weight:650}
 const modules = {"data":{},"cards":{},"scenarios":{},"position":{},"sequence":{},"battle":{},"commands":{},"operations":{},"grants":{},"epoch-economy":{},"events":{},"event-policy":{},"bots":{},"action-resolution":{},"session":{},"ui":{}}
 ;
 (() => {
-const VERSION = '1.0.5'
+const VERSION = '1.0.6'
 const SCHEMA = 1
 const EDITION = 'GMT Living Rules · November 2023'
 const SCENARIO = 'Barbarian Conspiracy'
@@ -8597,6 +8597,18 @@ function botInvite(state,faction,roll,blueConsent = false) {
   const pool = availability(state)
   const suitable = REGIONS.filter(({name}) => native(state,name,faction) && friendlyControl(state,name,faction))
   const vacant = suitable.filter(({name,terrain}) => terrain !== 'City' && state.land[name].sites.includes(null))
+  const skipInvite = conversionReason => {
+    const nationality = nation === 'x' ? 'Saxon' : 'Scotti'
+    const color = faction === 'd' ? 'red' : 'blue'
+    const reasons = []
+    const settlements = REGIONS.flatMap(({name,sites}) => state.land[name].sites.flatMap((site,index) =>
+      site?.piece === piece && site.employer === faction ? [`${sites[index].name} in ${name}`] : []))
+    if (settlements.length) reasons.push(`There is already a ${color} ${nationality} Foederati Settlement at ${settlements.join(', ')}.`)
+    if (!pool[piece]) reasons.push(`There are no ${nationality} Settlements Available.`)
+    if (!vacant.length) reasons.push(`No Region has a vacant Site, ${NAMES[faction]} pieces and Briton Control.`)
+    roll.explainSpace?.(`Invite skipped · The roll selects ${NAMES[nation]}. ${reasons.join(' ')} ${conversionReason} See §${faction === 'c' ? '8.7.3' : '8.8.1'}.`)
+    return null
+  }
   if (pool[piece] > 0 && !countStrongholds(state,piece,faction) && vacant.length) {
     const name = chooseSpace(vacant.map(region => region.name),roll,`${NAMES[faction]} Invite space`)
     const space = state.land[name]
@@ -8608,7 +8620,7 @@ function botInvite(state,faction,roll,blueConsent = false) {
     const color = faction === 'd' ? 'red' : 'blue'
     return `${name} · place 1 ${nationality} Settlement at ${BY_NAME[name].sites[slot].name} and ${number} ${nationality} Warband${number === 1 ? '' : 's'} in the Region. Mark them as ${color} Foederati for ${NAMES[faction]}.`
   }
-  if (!botHasHuman(state,partner)) return null
+  if (!botHasHuman(state,partner)) return skipInvite(`${NAMES[partner]} is a Non-player, so its Foederati cannot be converted by Invite.`)
   const convert = suitable.flatMap(({name}) => ['x','s'].map(nation => {
     const space = state.land[name]
     const key = nation+'w'
@@ -8616,7 +8628,7 @@ function botInvite(state,faction,roll,blueConsent = false) {
     const total = oldHolding + on(space,partner+key)
     return {name,nation,rank:[total],total}
   })).filter(item => item.total > 0 && item.total <= poolOf(state,faction,blueConsent))
-  if (!convert.length) return null
+  if (!convert.length) return skipInvite(`No ${NAMES[partner]} Foederati group in an eligible space can be converted within the available Resources.`)
   const best = Math.max(...convert.map(item => item.total))
   const names = [...new Set(convert.filter(item => item.total === best).map(item => item.name))]
   const where = chooseSpace(names,roll,`${NAMES[faction]} convert Foederati · space`)
@@ -9991,7 +10003,7 @@ function rewind(session, direction) {
 }
 const serialize = session => JSON.stringify({ app:'pendragon-solo', schema:SCHEMA, version:VERSION, session })
 function needsNewChoices(version,game,job) {
-  if (version === VERSION || version === '1.0.4') return false
+  if ([VERSION,'1.0.4','1.0.5'].includes(version)) return false
   if (!['1.0.1','1.0.2','1.0.3'].includes(version)) return true
   const operation = job.operation
   const raidChanged = request => request && (request.ravage || request.noAssault || ['Raid','Deep Raid','Ravage'].includes(request.source) || raidChanged(request.ifDeclined))
@@ -10666,7 +10678,9 @@ function diffList(before,after,sequenceExplained = false) {
 function botDecisionMarkup(decision,dice = []) {
   if (!decision?.rule || !decision?.detail) return ''
   const rolled = dice.length ? ' The recorded rolls below include any random ties.' : ''
-  return `<div class="callout small"><strong>Why this action</strong><p>${clean(decision.rule)} · ${clean(decision.detail)}${rolled}</p></div>`
+  const invite = dice.filter(die => die.label.endsWith('Invite nationality') && die.spaceChoice?.startsWith('Invite skipped'))
+    .map(die => `<p>${clean(die.spaceChoice)}</p>`).join('')
+  return `<div class="callout small"><strong>Why this action</strong><p>${clean(decision.rule)} · ${clean(decision.detail)}${rolled}</p>${invite}</div>`
 }
 function upkeepAllocations(report,open = false) {
   if (!report?.priority) return ''
