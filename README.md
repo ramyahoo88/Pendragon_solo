@@ -1,4 +1,4 @@
-# Pendragon Solo Companion v1.0.6
+# Pendragon Solo Companion v1.0.7
 
 Play a tabletop campaign of *Pendragon: The Fall of Roman Britain* from setup through final scoring. The companion tracks Britain, resolves Commands and Battles, and runs the four Non-player factions. Keep the physical deck and enter the two revealed card numbers, or let the digital deck handle card order and reveals.
 
@@ -89,6 +89,8 @@ In v1.0.4, non-player Raids resolve landings and Battles one space at a time. Ra
 In v1.0.5, importing an older save with an outdated non-player Intercept reopens the bot's corrected action from the last committed position. An untouched manual command form left by an earlier import also resumes the bot. Pending tactical choices from v1.0.4 still resume where the player left off.
 
 In v1.0.6, a skipped non-player Invite explains the rolled nationality and the placement restriction in the preview. Existing Foederati Settlements are identified by site, Region and employer color. The explanation also records why conversion could not proceed and stays with the die roll in the Journal.
+
+In v1.0.7, human Scotti and Saxon Settle actions offer voluntary removal when successful Raider rolls or recruitment exceed the Available Warband supply. Choose donor counts after the rolls, or leave placements unfilled. The prompt excludes Foederati and reports Plunder on reused Warbands. Unconfirmed donor counts survive reload. A pending Settle action imported from an earlier release asks for its choices again from the saved position with the same rolls.
 
 ## Cloudflare publication
 

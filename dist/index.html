@@ -195,7 +195,7 @@ legend{padding:0 5px;color:var(--muted);font-size:12px;font-weight:650}
 const modules = {"data":{},"cards":{},"scenarios":{},"position":{},"sequence":{},"battle":{},"commands":{},"operations":{},"grants":{},"epoch-economy":{},"events":{},"event-policy":{},"bots":{},"action-resolution":{},"session":{},"ui":{}}
 ;
 (() => {
-const VERSION = '1.0.6'
+const VERSION = '1.0.7'
 const SCHEMA = 1
 const EDITION = 'GMT Living Rules · November 2023'
 const SCENARIO = 'Barbarian Conspiracy'
@@ -2413,7 +2413,7 @@ Object.assign(modules["battle"],{BattleChoice,battleEnemies,battleTargets,strong
 ;
 (() => {
 const { BY_NAME, COMMANDS, FEATS, GROUP, NAMES, PIECES, REGIONS, ROADS } = modules["data"]
-const { addProsperity, availability, changeTrack, clone, ensure, friendlyControl, groupLabel, hasStronghold, inRange, isFragmentation, isHumanFaction, loaded, on, piecesByOwner, plunderTo, preemption, scores, sum } = modules["position"]
+const { addProsperity, availability, changeTrack, checkUnitDonors, clone, ensure, friendlyControl, groupLabel, hasStronghold, inRange, isFragmentation, isHumanFaction, loaded, on, piecesByOwner, plunderTo, preemption, reuseUnitDonors, scores, sum, unitSupply } = modules["position"]
 const { printedPopulation } = modules["scenarios"]
 const CALCULATED_COMMANDS = ['Train','Muster','Trade','March','Return']
 const featOwners = { Build:['d'], Invite:['c','d'], Pillage:['c'], Reinforce:['c'], Requisition:['d'], Rule:['c'], Settle:['x','s'], Entreat:['s'] }
@@ -3168,6 +3168,38 @@ function returningConnections(state,rows,faction) {
   return new Map(rows.map(({space}) => [space,on(state.land[space],faction+'r')]).filter(([,count]) => count > 0))
 }
 
+function placeSettleWarbands(state,name,faction,requested,recycle,journal,reply) {
+  const group = faction+'w'
+  const stock = availability(state)[group]
+  const reserved = sum(recycle.filter(entry => entry.group === group).map(entry => entry.rest))
+  let placed = Math.min(requested,stock+reserved)
+  placeFromStock(state,name,group,placed,recycle,journal)
+  const supply = unitSupply(state,faction,name,group,requested-placed)
+  if (reply && supply.donors.length) {
+    const counts = supply.donors.map(({name,count,plunder}) => ({
+      label:`${name} · ${count} Warbands${plunder ? ' · '+plunder+' carrying Plunder' : ''}`,
+      max:Math.min(count,supply.shortfall),
+    }))
+    const none = counts.map(() => 0).join(',')
+    const answer = reply({
+      stage:'Settle supply',name,title:'Voluntarily remove Warbands for '+name+'?',
+      detail:'Choose your Warbands to take from other spaces into Available for this placement (§1.4.1).',
+      counts,supply:{requested,available:placed,shortfall:supply.shortfall},supplyUnit:'Warbands',confirmLabel:'Confirm Warband placement',
+      defaultValue:none,options:[{value:none,label:'Leave the remaining Warbands unplaced'}],progress:[...journal],
+    })
+    const quantities = typeof answer === 'string' ? answer.split(',') : []
+    ensure(quantities.length === counts.length && quantities.every(value => /^\d+$/.test(value)),
+      'Choose a Warband count for each donor space.')
+    const removals = new Map(supply.donors.map(({name},index) => [name,Number(quantities[index])]).filter(([,count]) => count))
+    const reused = checkUnitDonors(supply,removals)
+    journal.push(...reuseUnitDonors(state,group,removals))
+    placeFromStock(state,name,group,reused,[],journal)
+    placed += reused
+  }
+  if (placed < requested) journal.push(`${name}: ${requested-placed} of ${requested} Warbands left unplaced`)
+  return placed
+}
+
 function settleFollowUp(state,name,faction,recruitLimit,free,rolls,placed,journal,reply) {
   const space = state.land[name]
   const bands = on(space,faction+'w')
@@ -3249,12 +3281,13 @@ function settleFeat(state,rows,{faction,spend,returning,recycle,options,reply},r
       for (let n=0;n<count;n++) rolls.push(roll(6,`Settle ${name} from ${origin}`))
     }
     const matches = rolls.filter(value => value >= (faction === 'x' ? 4 : 5)).length
-    const supply = availability(state)[nationBand]+sum(recycle.filter(entry => entry.group === nationBand).map(entry => entry.rest))
-    const rolled = Math.min(supply,matches)
-    placeFromStock(state,name,nationBand,rolled,recycle,journal)
+    const rolled = placeSettleWarbands(state,name,faction,matches,recycle,journal,reply)
     const settlements = nativeSettlement(space,faction)
-    const recruitLimit = settlements ? Math.min(settlements+(wasControlled ? space.pop : 0),
-      availability(state)[nationBand]+sum(recycle.filter(entry => entry.group === nationBand).map(entry => entry.rest))) : 0
+    const maximum = settlements ? settlements+(wasControlled ? space.pop : 0) : 0
+    const supply = unitSupply(state,faction,name,nationBand,maximum)
+    const reserved = sum(recycle.filter(entry => entry.group === nationBand).map(entry => entry.rest))
+    const reusable = reply ? sum(supply.donors.map(donor => donor.count)) : 0
+    const recruitLimit = Math.min(maximum,availability(state)[nationBand]+Math.max(reserved,reusable))
     const choice = reply && isHumanFaction(state,faction)
       ? settleFollowUp(state,name,faction,recruitLimit,options.free,rolls,rolled,journal,reply) : row
     const mode = choice.mode || 'none'
@@ -3264,9 +3297,11 @@ function settleFeat(state,rows,{faction,spend,returning,recycle,options,reply},r
     if (mode === 'recruit') {
       const requested = choice.bands === '' || choice.bands == null ? recruitLimit : int(choice.bands,'Warbands',25)
       ensure(requested > 0 && requested <= recruitLimit,`Check the native Settlements, starting Control and Available Warbands at ${name}.`)
-      spend(3)
-      placeFromStock(state,name,nationBand,requested,recycle,journal)
-      journal.push(`${name} +${requested} recruited Warband${requested === 1 ? '' : 's'}`)
+      const placed = placeSettleWarbands(state,name,faction,requested,recycle,journal,reply)
+      if (placed) {
+        spend(3)
+        journal.push(`${name} +${placed} recruited Warband${placed === 1 ? '' : 's'}`)
+      }
     }
     if (mode === 'settlement' || mode === 'both') {
       ensure(on(space,nationBand) >= 2 && availability(state)[nationSite] > 0,`Settling ${name} requires two Warbands and an Available Settlement.`)
@@ -10003,9 +10038,11 @@ function rewind(session, direction) {
 }
 const serialize = session => JSON.stringify({ app:'pendragon-solo', schema:SCHEMA, version:VERSION, session })
 function needsNewChoices(version,game,job) {
-  if ([VERSION,'1.0.4','1.0.5'].includes(version)) return false
-  if (!['1.0.1','1.0.2','1.0.3'].includes(version)) return true
+  if (version === VERSION) return false
   const operation = job.operation
+  if (operation?.feat === 'Settle' || operation?.input?.grantFeat === 'Settle') return true
+  if (['1.0.4','1.0.5','1.0.6'].includes(version)) return false
+  if (!['1.0.1','1.0.2','1.0.3'].includes(version)) return true
   const raidChanged = request => request && (request.ravage || request.noAssault || ['Raid','Deep Raid','Ravage'].includes(request.source) || raidChanged(request.ifDeclined))
   if (job.requests?.some(raidChanged) || job.afterRaid?.type === 'conspiratio-barbarica' || job.id === 73 ||
       operation?.feat === 'Ravage' || operation?.input?.grantFeat === 'Ravage' ||
@@ -11173,11 +11210,12 @@ function battleCalculations(battles = []) {
         ${volley('Losses to attackers',step.attackers)}${step.defenders ? volley('Losses to defenders',step.defenders) : ''}</div>`}
       </div>`).join('')}`).join('')}</details>`
 }
-const reusedRaiderCount = values => values.reduce((total,count) => total+count,0)
-function raidSupplySummary({requested,available,shortfall},values) {
-  const reused = reusedRaiderCount(values)
-  const status = reused <= shortfall ? `${shortfall-reused} left unplaced.` : `Choose at most ${shortfall} Raiders from donors.`
-  return `<p>${requested} requested · ${available} from Available · ${reused} from donors</p>
+const reusedUnitCount = values => values.reduce((total,count) => total+count,0)
+function unitSupplySummary({requested,available,shortfall},values,unit = 'Raiders') {
+  const reused = reusedUnitCount(values)
+  const status = reused <= shortfall ? `${shortfall-reused} left unplaced.` : `Choose at most ${shortfall} ${unit} from donors.`
+  const source = unit === 'Warbands' ? 'already placed' : 'from Available'
+  return `<p>${requested} requested · ${available} ${source} · ${reused} from donors</p>
     <p class="${reused > shortfall ? 'error' : 'muted'}">${status}</p>`
 }
 function saxonRaidForm({spec,board}) {
@@ -11224,8 +11262,9 @@ function resumeBattle() {
   const {prompt} = result
   if (prompt.raidSetup) return saxonRaidForm({spec:prompt.raidSetup,board:prompt.board})
   const supply = prompt.supply
+  const supplyUnit = prompt.supplyUnit || 'Raiders'
   const values = record.countDraft?.values ?? counts?.map(() => 0)
-  const actionChoice = !prompt.context && (prompt.stage.includes('Raid') || ['Conspiratio Barbarica','Niall’s box','Settle','Invite'].includes(prompt.stage))
+  const actionChoice = !prompt.context && (supply || prompt.stage.includes('Raid') || ['Conspiratio Barbarica','Niall’s box','Settle','Invite'].includes(prompt.stage))
   const choiceFields = counts ? `<div class="fields">${counts.map(({label,max},index) => {
     const choices = Array.from({length:max+1},(_,n) => [n,!supply && n === max ? `All (${max})` : String(n)])
     return field(clean(label),`<select name="piece-count">${selectOptions(choices,values[index])}</select>`)
@@ -11239,17 +11278,17 @@ function resumeBattle() {
     ${prompt.movement ? `<section class="callout small"><h3>Intercept movement</h3><ul class="guide-list">${prompt.movement.map(line => `<li>${clean(line)}</li>`).join('')}</ul></section>` : ''}
     ${battlePosition(prompt.context)}
     <form id="battle-form" class="stack">
-      ${supply ? `<div class="callout small" data-raid-supply aria-live="polite">${raidSupplySummary(supply,values)}</div>
-        <p class="small muted">Raiders lost earlier in this Raid are already included in Available. Leave the counts at zero to use only those in Available. Reuse takes unloaded Raiders first. Plunder on any reused Raiders goes off board.</p>
+      ${supply ? `<div class="callout small" data-raid-supply aria-live="polite">${unitSupplySummary(supply,values,supplyUnit)}</div>
+        <p class="small muted">${supplyUnit === 'Warbands' ? 'The dice above have already been rolled. Leave counts at zero to skip these placements. Only your own Warbands can be reused. Foederati are excluded.' : 'Raiders lost earlier in this Raid are already included in Available. Leave the counts at zero to use only those in Available.'} Reuse takes unloaded ${clean(supplyUnit)} first. Plunder on reused ${clean(supplyUnit)} goes off board.</p>
         ${diceList(result.dice)}` : ''}
       ${choiceFields}
-      <button class="btn primary" type="submit" ${supply && reusedRaiderCount(values) > supply.shortfall ? 'disabled' : ''}>${continueLabel} ${icon('arrow')}</button>
+      <button class="btn primary" type="submit" ${supply && reusedUnitCount(values) > supply.shortfall ? 'disabled' : ''}>${continueLabel} ${icon('arrow')}</button>
     </form>
     ${prompt.progress.length && !prompt.confirmLabel ? ruleNotes(prompt.progress,actionChoice ? 'Action so far' : 'Battle so far') : ''}
     ${prompt.context ? ruleNotes([commandNotes.Battle]) : ''}
     ${supply ? '' : diceList(result.dice,true)}`,
     (answers.length ? button('Previous choice','battle-back','ghost') : '')+button(actionChoice ? 'Close action' : 'Close Battle','close','ghost'),
-    'battle',{countIndex:counts ? prompt.index : null,supply})
+    'battle',{countIndex:counts ? prompt.index : null,supply,supplyUnit})
 }
 function previousTacticalChoice() {
   const record = session.work.input.battle
@@ -11894,8 +11933,8 @@ document.addEventListener('input',event => {
         const values = new FormData(form).getAll('piece-count').map(Number)
         record.countDraft = {index,values}
         if (dialogData.supply) {
-          form.querySelector('[data-raid-supply]').innerHTML = raidSupplySummary(dialogData.supply,values)
-          form.querySelector('button[type="submit"]').disabled = reusedRaiderCount(values) > dialogData.supply.shortfall
+          form.querySelector('[data-raid-supply]').innerHTML = unitSupplySummary(dialogData.supply,values,dialogData.supplyUnit)
+          form.querySelector('button[type="submit"]').disabled = reusedUnitCount(values) > dialogData.supply.shortfall
         }
         save()
       }

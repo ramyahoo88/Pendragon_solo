@@ -1,5 +1,5 @@
 import { BY_NAME, COMMANDS, FEATS, GROUP, NAMES, PIECES, REGIONS, ROADS } from './data.mjs'
-import { addProsperity, availability, changeTrack, clone, ensure, friendlyControl, groupLabel, hasStronghold, inRange, isFragmentation, isHumanFaction, loaded, on, piecesByOwner, plunderTo, preemption, scores, sum } from './position.mjs'
+import { addProsperity, availability, changeTrack, checkUnitDonors, clone, ensure, friendlyControl, groupLabel, hasStronghold, inRange, isFragmentation, isHumanFaction, loaded, on, piecesByOwner, plunderTo, preemption, reuseUnitDonors, scores, sum, unitSupply } from './position.mjs'
 import { printedPopulation } from './scenarios.mjs'
 
 const CALCULATED_COMMANDS = ['Train','Muster','Trade','March','Return']
@@ -755,6 +755,38 @@ function returningConnections(state,rows,faction) {
   return new Map(rows.map(({space}) => [space,on(state.land[space],faction+'r')]).filter(([,count]) => count > 0))
 }
 
+function placeSettleWarbands(state,name,faction,requested,recycle,journal,reply) {
+  const group = faction+'w'
+  const stock = availability(state)[group]
+  const reserved = sum(recycle.filter(entry => entry.group === group).map(entry => entry.rest))
+  let placed = Math.min(requested,stock+reserved)
+  placeFromStock(state,name,group,placed,recycle,journal)
+  const supply = unitSupply(state,faction,name,group,requested-placed)
+  if (reply && supply.donors.length) {
+    const counts = supply.donors.map(({name,count,plunder}) => ({
+      label:`${name} · ${count} Warbands${plunder ? ' · '+plunder+' carrying Plunder' : ''}`,
+      max:Math.min(count,supply.shortfall),
+    }))
+    const none = counts.map(() => 0).join(',')
+    const answer = reply({
+      stage:'Settle supply',name,title:'Voluntarily remove Warbands for '+name+'?',
+      detail:'Choose your Warbands to take from other spaces into Available for this placement (§1.4.1).',
+      counts,supply:{requested,available:placed,shortfall:supply.shortfall},supplyUnit:'Warbands',confirmLabel:'Confirm Warband placement',
+      defaultValue:none,options:[{value:none,label:'Leave the remaining Warbands unplaced'}],progress:[...journal],
+    })
+    const quantities = typeof answer === 'string' ? answer.split(',') : []
+    ensure(quantities.length === counts.length && quantities.every(value => /^\d+$/.test(value)),
+      'Choose a Warband count for each donor space.')
+    const removals = new Map(supply.donors.map(({name},index) => [name,Number(quantities[index])]).filter(([,count]) => count))
+    const reused = checkUnitDonors(supply,removals)
+    journal.push(...reuseUnitDonors(state,group,removals))
+    placeFromStock(state,name,group,reused,[],journal)
+    placed += reused
+  }
+  if (placed < requested) journal.push(`${name}: ${requested-placed} of ${requested} Warbands left unplaced`)
+  return placed
+}
+
 function settleFollowUp(state,name,faction,recruitLimit,free,rolls,placed,journal,reply) {
   const space = state.land[name]
   const bands = on(space,faction+'w')
@@ -836,12 +868,13 @@ function settleFeat(state,rows,{faction,spend,returning,recycle,options,reply},r
       for (let n=0;n<count;n++) rolls.push(roll(6,`Settle ${name} from ${origin}`))
     }
     const matches = rolls.filter(value => value >= (faction === 'x' ? 4 : 5)).length
-    const supply = availability(state)[nationBand]+sum(recycle.filter(entry => entry.group === nationBand).map(entry => entry.rest))
-    const rolled = Math.min(supply,matches)
-    placeFromStock(state,name,nationBand,rolled,recycle,journal)
+    const rolled = placeSettleWarbands(state,name,faction,matches,recycle,journal,reply)
     const settlements = nativeSettlement(space,faction)
-    const recruitLimit = settlements ? Math.min(settlements+(wasControlled ? space.pop : 0),
-      availability(state)[nationBand]+sum(recycle.filter(entry => entry.group === nationBand).map(entry => entry.rest))) : 0
+    const maximum = settlements ? settlements+(wasControlled ? space.pop : 0) : 0
+    const supply = unitSupply(state,faction,name,nationBand,maximum)
+    const reserved = sum(recycle.filter(entry => entry.group === nationBand).map(entry => entry.rest))
+    const reusable = reply ? sum(supply.donors.map(donor => donor.count)) : 0
+    const recruitLimit = Math.min(maximum,availability(state)[nationBand]+Math.max(reserved,reusable))
     const choice = reply && isHumanFaction(state,faction)
       ? settleFollowUp(state,name,faction,recruitLimit,options.free,rolls,rolled,journal,reply) : row
     const mode = choice.mode || 'none'
@@ -851,9 +884,11 @@ function settleFeat(state,rows,{faction,spend,returning,recycle,options,reply},r
     if (mode === 'recruit') {
       const requested = choice.bands === '' || choice.bands == null ? recruitLimit : int(choice.bands,'Warbands',25)
       ensure(requested > 0 && requested <= recruitLimit,`Check the native Settlements, starting Control and Available Warbands at ${name}.`)
-      spend(3)
-      placeFromStock(state,name,nationBand,requested,recycle,journal)
-      journal.push(`${name} +${requested} recruited Warband${requested === 1 ? '' : 's'}`)
+      const placed = placeSettleWarbands(state,name,faction,requested,recycle,journal,reply)
+      if (placed) {
+        spend(3)
+        journal.push(`${name} +${placed} recruited Warband${placed === 1 ? '' : 's'}`)
+      }
     }
     if (mode === 'settlement' || mode === 'both') {
       ensure(on(space,nationBand) >= 2 && availability(state)[nationSite] > 0,`Settling ${name} requires two Warbands and an Available Settlement.`)

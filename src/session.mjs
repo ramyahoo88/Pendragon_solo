@@ -26,9 +26,11 @@ export function rewind(session, direction) {
 }
 export const serialize = session => JSON.stringify({ app:'pendragon-solo', schema:SCHEMA, version:VERSION, session })
 function needsNewChoices(version,game,job) {
-  if ([VERSION,'1.0.4','1.0.5'].includes(version)) return false
-  if (!['1.0.1','1.0.2','1.0.3'].includes(version)) return true
+  if (version === VERSION) return false
   const operation = job.operation
+  if (operation?.feat === 'Settle' || operation?.input?.grantFeat === 'Settle') return true
+  if (['1.0.4','1.0.5','1.0.6'].includes(version)) return false
+  if (!['1.0.1','1.0.2','1.0.3'].includes(version)) return true
   const raidChanged = request => request && (request.ravage || request.noAssault || ['Raid','Deep Raid','Ravage'].includes(request.source) || raidChanged(request.ifDeclined))
   if (job.requests?.some(raidChanged) || job.afterRaid?.type === 'conspiratio-barbarica' || job.id === 73 ||
       operation?.feat === 'Ravage' || operation?.input?.grantFeat === 'Ravage' ||

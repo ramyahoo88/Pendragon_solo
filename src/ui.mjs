@@ -1070,11 +1070,12 @@ function battleCalculations(battles = []) {
         ${volley('Losses to attackers',step.attackers)}${step.defenders ? volley('Losses to defenders',step.defenders) : ''}</div>`}
       </div>`).join('')}`).join('')}</details>`
 }
-const reusedRaiderCount = values => values.reduce((total,count) => total+count,0)
-function raidSupplySummary({requested,available,shortfall},values) {
-  const reused = reusedRaiderCount(values)
-  const status = reused <= shortfall ? `${shortfall-reused} left unplaced.` : `Choose at most ${shortfall} Raiders from donors.`
-  return `<p>${requested} requested · ${available} from Available · ${reused} from donors</p>
+const reusedUnitCount = values => values.reduce((total,count) => total+count,0)
+function unitSupplySummary({requested,available,shortfall},values,unit = 'Raiders') {
+  const reused = reusedUnitCount(values)
+  const status = reused <= shortfall ? `${shortfall-reused} left unplaced.` : `Choose at most ${shortfall} ${unit} from donors.`
+  const source = unit === 'Warbands' ? 'already placed' : 'from Available'
+  return `<p>${requested} requested · ${available} ${source} · ${reused} from donors</p>
     <p class="${reused > shortfall ? 'error' : 'muted'}">${status}</p>`
 }
 function saxonRaidForm({spec,board}) {
@@ -1121,8 +1122,9 @@ function resumeBattle() {
   const {prompt} = result
   if (prompt.raidSetup) return saxonRaidForm({spec:prompt.raidSetup,board:prompt.board})
   const supply = prompt.supply
+  const supplyUnit = prompt.supplyUnit || 'Raiders'
   const values = record.countDraft?.values ?? counts?.map(() => 0)
-  const actionChoice = !prompt.context && (prompt.stage.includes('Raid') || ['Conspiratio Barbarica','Niall’s box','Settle','Invite'].includes(prompt.stage))
+  const actionChoice = !prompt.context && (supply || prompt.stage.includes('Raid') || ['Conspiratio Barbarica','Niall’s box','Settle','Invite'].includes(prompt.stage))
   const choiceFields = counts ? `<div class="fields">${counts.map(({label,max},index) => {
     const choices = Array.from({length:max+1},(_,n) => [n,!supply && n === max ? `All (${max})` : String(n)])
     return field(clean(label),`<select name="piece-count">${selectOptions(choices,values[index])}</select>`)
@@ -1136,17 +1138,17 @@ function resumeBattle() {
     ${prompt.movement ? `<section class="callout small"><h3>Intercept movement</h3><ul class="guide-list">${prompt.movement.map(line => `<li>${clean(line)}</li>`).join('')}</ul></section>` : ''}
     ${battlePosition(prompt.context)}
     <form id="battle-form" class="stack">
-      ${supply ? `<div class="callout small" data-raid-supply aria-live="polite">${raidSupplySummary(supply,values)}</div>
-        <p class="small muted">Raiders lost earlier in this Raid are already included in Available. Leave the counts at zero to use only those in Available. Reuse takes unloaded Raiders first. Plunder on any reused Raiders goes off board.</p>
+      ${supply ? `<div class="callout small" data-raid-supply aria-live="polite">${unitSupplySummary(supply,values,supplyUnit)}</div>
+        <p class="small muted">${supplyUnit === 'Warbands' ? 'The dice above have already been rolled. Leave counts at zero to skip these placements. Only your own Warbands can be reused. Foederati are excluded.' : 'Raiders lost earlier in this Raid are already included in Available. Leave the counts at zero to use only those in Available.'} Reuse takes unloaded ${clean(supplyUnit)} first. Plunder on reused ${clean(supplyUnit)} goes off board.</p>
         ${diceList(result.dice)}` : ''}
       ${choiceFields}
-      <button class="btn primary" type="submit" ${supply && reusedRaiderCount(values) > supply.shortfall ? 'disabled' : ''}>${continueLabel} ${icon('arrow')}</button>
+      <button class="btn primary" type="submit" ${supply && reusedUnitCount(values) > supply.shortfall ? 'disabled' : ''}>${continueLabel} ${icon('arrow')}</button>
     </form>
     ${prompt.progress.length && !prompt.confirmLabel ? ruleNotes(prompt.progress,actionChoice ? 'Action so far' : 'Battle so far') : ''}
     ${prompt.context ? ruleNotes([commandNotes.Battle]) : ''}
     ${supply ? '' : diceList(result.dice,true)}`,
     (answers.length ? button('Previous choice','battle-back','ghost') : '')+button(actionChoice ? 'Close action' : 'Close Battle','close','ghost'),
-    'battle',{countIndex:counts ? prompt.index : null,supply})
+    'battle',{countIndex:counts ? prompt.index : null,supply,supplyUnit})
 }
 function previousTacticalChoice() {
   const record = session.work.input.battle
@@ -1791,8 +1793,8 @@ document.addEventListener('input',event => {
         const values = new FormData(form).getAll('piece-count').map(Number)
         record.countDraft = {index,values}
         if (dialogData.supply) {
-          form.querySelector('[data-raid-supply]').innerHTML = raidSupplySummary(dialogData.supply,values)
-          form.querySelector('button[type="submit"]').disabled = reusedRaiderCount(values) > dialogData.supply.shortfall
+          form.querySelector('[data-raid-supply]').innerHTML = unitSupplySummary(dialogData.supply,values,dialogData.supplyUnit)
+          form.querySelector('button[type="submit"]').disabled = reusedUnitCount(values) > dialogData.supply.shortfall
         }
         save()
       }
